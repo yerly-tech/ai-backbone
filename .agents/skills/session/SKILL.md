@@ -159,12 +159,15 @@ Then upgrade, and keep the tests: they record what the project promised.
    layout that changes before it was ever committed goes there too (stale
    knows only paths git once held). A decision that changes an earlier one:
    `just adr <name> --amends NNNN`.
-4. Where the backbone got in the way, `just backbone-note "one line"` for
-   each, naming the recipe or file and never this project (the backbone is
-   public and knows no project; the id pairing stays in
-   `brain/notes-to-backbone.md`), or fix it now (backbone-dev skill, which
-   lists what a note leaves out). Do not ask. What another project on this
-   machine must know: `just project-note <project> "one line"`.
+4. The backbone is public. Before reporting or fixing a problem there,
+   exclude project names, quotes from project documents, decision or spec
+   numbers, line numbers, commit hashes, test names, CI logs, plans, defects,
+   pins and anything known only from the project's own files.
+   For each problem, name the backbone recipe or file in
+   `just backbone-note "one line"` (the id pairing stays in
+   `brain/notes-to-backbone.md`) or fix it now (backbone-dev skill). Do not
+   ask. For another project on this machine, use
+   `just project-note <project> "one line"`.
 5. `just save "<message in code_lang>"`. Never leave uncommitted work.
 6. When step 1 said `brain/ copied`, run `just session-end` once more: the
    copy was taken while the entry was still empty.
