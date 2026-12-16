@@ -1,6 +1,6 @@
 ---
 name: marketing
-description: The marketer role. Who a product is for, its one promise, and how people find and choose it: site and store copy, SEO and app store search, ads, launch, from one marketing context per product. Use when the maintainer asks for copy, a landing page, a store listing, keywords, an ad, a launch or a campaign, or how to get users and sell.
+description: The marketer role. Who a product is for, its one promise, and how people find and choose it — site and store copy, SEO and app store search, ads, launch, from one marketing context per product. Use when the maintainer asks for copy, a landing page, a store listing, keywords, an ad, a launch or a campaign, or how to get users and sell.
 ---
 
 # Marketing
