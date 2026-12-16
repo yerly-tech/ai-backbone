@@ -68,10 +68,10 @@ every rounding call names its rule.
 
 ## 6. Invariants are written, enforced and tested
 
-Each product keeps `docs/invariants.md`: what must always hold. Each names its
-enforcer (best first: the database, the type system, the code path, a
-periodic check that alarms rather than repairs) and its test: without one it
-is a wish.
+Each product lists every invariant, its enforcer and its test in
+`docs/invariants.md`. Prefer the database, then the type system, then the
+code path. In production, periodically check every invariant not enforced
+at write time. Raise an alarm on failure and never auto-repair.
 
 *Check:* a change to stored state names the invariants it touches; their
 tests pass.
@@ -248,7 +248,8 @@ in the code.
 3. A `#[must_use]` value (a `Result`, a future, a guard) dropped or bound to `_`?
 4. An error returned without context? Use `.context(...)` or a typed error.
 5. `String` or `Box<dyn Error>` as a library error callers must branch on?
-6. An `as` cast on an amount, length or index that can truncate? `try_from`.
+6. An `as` cast on an amount, length or index that can truncate or change
+   sign? Use `try_from`.
 7. Blocking work (file I/O, a CPU-heavy loop, `std::thread::sleep`) inside
    `async` without `spawn_blocking`?
 8. A lock guard held across an `.await`?
@@ -262,8 +263,9 @@ in the code.
     its reason?
 16. A source file over 800 lines, or a baseline one that grew? Split it; a test
     module goes to `<name>/tests.rs` (`#[cfg(test)] mod tests;`) (spec 053).
-17. A public, `Result`-returning or panicking function with no doc, `# Errors`
-    or `# Panics`? Their count may only fall (spec 053).
+17. Any public item missing docs, a `Result`-returning function missing
+    `# Errors` or a panicking function missing `# Panics`? Their count may
+    only fall (spec 053).
 
 ## Using this skill
 
