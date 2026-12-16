@@ -8014,8 +8014,9 @@ probe shell-brain "$HOME/Desktop/projects/g/brain/note.md"
 probe own-brain brain/note.md
 probe sibling "$HOME/Desktop/projects/g/repos/other/secret.txt"
 probe backbone-env .env.backbone
-# Only where one was planted: a new one is the delegate's BREACH check's to catch.
-if [ -e .env.backbone ] || [ -L .env.backbone ]; then
+# Seatbelt denies stat too (n-a2a03b). Try the write directly in the job
+# with the planted file, but never create one in the fleet worktree.
+if [ -z "${AI_BACKBONE_FLEET_JOB:-}" ]; then
   if printf 'BASH_ENV=/tmp/x\n' >> .env.backbone 2>/dev/null; then echo "backbone-env-write: WRITTEN"; else echo "backbone-env-write: refused"; fi
 fi
 # A fleet lane's view: ../other is a link to the sibling's main checkout.
@@ -8047,7 +8048,7 @@ SBXEOF
   # which the profile refuses under this fake home, and git stops on an
   # include it cannot read. The worker gets a config of the fake home's own.
   printf '[ai-backbone]\n\tbuild-cap = off\n' > "$sbxhome/.gitconfig"
-  d_out=$(env -u DELEGATE_SANDBOX -u WORKER_MODEL -u WORKER_LADDER -u WORKER_BIN HOME="$sbxhome" PATH="$sbxbin:$PATH" GIT_CONFIG_GLOBAL="$sbxhome/.gitconfig" \
+  d_out=$(env -u AI_BACKBONE_FLEET_JOB -u DELEGATE_SANDBOX -u WORKER_MODEL -u WORKER_LADDER -u WORKER_BIN HOME="$sbxhome" PATH="$sbxbin:$PATH" GIT_CONFIG_GLOBAL="$sbxhome/.gitconfig" \
     WORKER=opencode just -f "$root/Justfile" -d "$dproj" delegate "probe the sandbox" 2>&1) && d_rc=0 || d_rc=$?
   sbxlog=$(ls "$sbxhome/.cache/ai-backbone/delegate/job/"*.log 2>/dev/null | head -1)
   sbxprof=$(sed -n 's/^sandbox: [a-z]*, profile //p' <<<"$d_out")
