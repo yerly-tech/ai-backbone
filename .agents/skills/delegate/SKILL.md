@@ -110,19 +110,24 @@ branch and the ways out. A base recorded as the branch itself is ignored and
 accept moves the default instead; with no default branch, accept refuses
 (n-466fdf).
 
-Accept moves the base where it is checked out, never switches a worktree on
-main onto the lane, and deletes branches with `git branch -d` only, never `-D`
-(one checked out in another worktree is left, with a note).
+Accept moves the base where it is checked out and never switches a worktree
+on main onto the lane. Fast-forward mode uses `git branch -d`, never `-D`.
+A branch checked out in another worktree stays, with a note.
 `just branches-clean`, also run by `just session-end`, deletes merged
 `delegate/*` and `lane/*` branches except one checked out in a worktree or the
 branch or recorded base of a live job (a fresh base at the default tip looks
 merged but is in use). `just delegate-accept` lists the files the branch adds
 that the task text does not name, and refuses, before signing or moving the
 base, when one is a new top-level file; other unnamed additions may be
-accepted. It refuses with `refuses: a job is running` while the job's lock pid
-is alive, before it changes anything. A failed fast-forward is put back; a
-tree dirty after a fast-forward that landed is printed, not reset, and accept
-stops.
+accepted.
+
+Before changing anything, accept checks the lock PID. If alive, it stops with
+`refuses: a job is running`. Never remove or bypass a live job's
+`reference-transaction` hook. Only after confirming no job is running may
+accept use empty hooks and clear a dead job's stale `core.hooksPath` so it
+cannot block a multi-commit fast-forward. Accept rolls back a failed
+fast-forward. If the tree is dirty after a successful one, accept reports
+the changes and stops without resetting them.
 
 Some repositories take one commit per change on main: for them accept
 squashes. The mode is `DELEGATE_ACCEPT=squash|ff` (the desk sets it; a person
@@ -132,9 +137,10 @@ does not type it), else `accept = "squash"` in the repository's own
 makes one commit on the base of the branch tip's tree, with the repository's
 identity and a signature when `commit.gpgsign` is on. Its message is the
 branch's subject (one commit) or the task title with the squashed subjects
-below. It says `squashed N commits into <sha>`, and deletes the branch only if
-its tip is still the one squashed and no worktree has it. An unknown mode is
-refused before anything moves.
+below. It says `squashed N commits into <sha>`. If no worktree has the
+branch checked out, `git update-ref -d` deletes it only if its tip still
+matches the original branch tip. An unknown mode is refused before anything
+moves.
 
 `WORKER_MODEL` pins one model: passed through for `claude`, used on every
 round instead of the ladder for `opencode`. `WORKER_LADDER` is that ladder,
