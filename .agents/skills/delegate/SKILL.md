@@ -5,46 +5,39 @@ description: How a session hands one task to a worker with just delegate, then a
 
 # Delegate
 
-`WORKER` is the machine's choice. Unset or `off` means no delegation, which is
-the default on a new machine. The same when the named worker is not installed.
-Do the work yourself, as before.
-
-With `WORKER` set to `grok`, `claude`, `opencode`, `kimi` or `agy`, this session is the manager.
+`WORKER` unset, `off`, or naming a worker that is not installed (the default on
+a new machine): no delegation, do the work yourself. With `WORKER` set to
+`grok`, `claude`, `opencode`, `kimi` or `agy`, this session is the manager.
 
 1. Write no product code. One task at a time.
 2. `just delegate "<task>"`. The worker runs on `delegate/<date>-<slug>`, in
    this folder, and commits with `just save`. A line `Title: ...` in the task
-   is the slug. The same slug on the same day becomes `…-2`, then `…-3`. The recipe prints the worker's
-   report (at most 15 lines), the commits, whether the tree is clean, and the
-   exit. The preamble tells the worker to send long test and walk output
-   (`just e2e`, `just test`) to a file and read only the summary, so warnings
-   do not fill its context. It also forbids `python3 -c` and `node -e`;
-   multi-step logic belongs in a recipe or a test file. The worker is told to
-   create no file the task does not ask for, to run the narrowest test for its
-   change while working and the full suite once at the end, to wait on a long
-   command instead of polling its log, and what to use instead of the commands
-   a worker gets refused (`--no-verify`, `git checkout --`, `rm -rf`,
-   `env VAR=`, `cd … && bash`). It tells the worker when it started and the
-   limits that stop it: `DELEGATE_TIMEOUT`'s minutes, and the idle stop when
-   `DELEGATE_IDLE` is on. It forbids sub-agents and parallel tasks, since
-   other jobs share the machine and the week. The log stays outside the repo.
-   A worker closes what it opens: a test or recipe that boots a simulator,
-   emulator, browser or app shuts it on exit (a `trap`) unless it was already
-   running, and a CPU-load helper (`yes`, `stress`) is stopped by its PID in
-   the same command.
-   In a linked worktree (a fleet lane), the main checkout's code map
-   (`graphify-out/`) is copied in first and kept out of commits; the preamble
-   sends the worker to `graphify query` when a map is there and tells it not
-   to run graphify when none is.
-   In a `layout = "forks"` shell, use `just delegate <fork-name> "<task>"`.
-   Read and acknowledge that fork's upstream rules first. The worker runs only in
-   `repos/<fork-name>/`, receives the root and nearer rule text, uses the
-   upstream's toolchain and commits with git directly; it never pushes or posts.
-   A changed rules digest stops the job before a branch is created.
-   In a `layout = "group"` shell, use `just delegate <project-name> "<task>"`.
-   The worker runs in that project's `repos/<name>/`. Locks are per working
-   tree: two projects can run jobs at once, a second job in one project folder
-   is refused, and each worktree of it (a fleet lane) holds a lock of its own.
+   is the slug; the same slug on the same day becomes `…-2`, then `…-3`. The
+   recipe prints the worker's report (at most 15 lines), the commits, whether
+   the tree is clean, and the exit. The log stays outside the repo.
+   The preamble tells the worker: long test and walk output goes to a file and
+   only its summary is read; no `python3 -c` or `node -e` (a recipe or a test
+   file instead); no file the task does not ask for; the narrowest test while
+   working and the full suite once at the end; wait on a long command, never
+   poll its log; what to use instead of refused commands (`--no-verify`,
+   `git checkout --`, `rm -rf`, `env VAR=`, `cd … && bash`); when it started
+   and its limits (`DELEGATE_TIMEOUT`, and `DELEGATE_IDLE` when on); no
+   sub-agents or parallel tasks; close what it opens (a `trap` shuts the
+   simulator, emulator, browser or app it booted unless it was already running;
+   a load helper such as `yes` or `stress` is stopped by its PID in the same
+   command).
+   In a fleet lane (a linked worktree) the main checkout's `graphify-out/` is
+   copied in and kept out of commits, and the worker uses `graphify query`
+   only when a map is there.
+   In a `layout = "forks"` shell: `just delegate <fork-name> "<task>"`, after
+   you read and acknowledge that fork's upstream rules. The worker runs only in
+   `repos/<fork-name>/`, gets the root and nearer rule text, uses the
+   upstream's toolchain, commits with git and never pushes or posts. A changed
+   rules digest stops the job before a branch is created.
+   In a `layout = "group"` shell: `just delegate <project-name> "<task>"`, in
+   that project's `repos/<name>/`. Locks are per working tree: two projects
+   run at once, a second job in one project folder is refused, and each fleet
+   worktree holds its own lock.
    The task includes `docs/rules/<name>.md` (the stub reads as "none written
    yet"), and the worker is told the shell's AGENTS.md is the desk's and to
    follow its repository's own AGENTS.md: its session protocol, `just save`,
@@ -56,148 +49,119 @@ With `WORKER` set to `grok`, `claude`, `opencode`, `kimi` or `agy`, this session
    credential paths are denied. Writes are limited to `repos/<name>/`. A group
    fork also carries the acknowledged upstream rules, and a changed digest stops
    the job. Its acknowledgement state lives in that project's `brain/<name>/`.
-   Before a branch is created, the recipe refuses when the work-tree volume has
-   under 60 GB free (`DELEGATE_DISK_FLOOR_GB` changes the floor; 0 turns it
-   off). At most three cargo builds run at once (`DELEGATE_BUILD_CAP` changes
-   the cap), the workers' own and the fleet's gates together: a `cargo` first on
-   their PATH holds a slot while it builds, tests or runs, and a build past the
-   cap waits and says so. A job that is thinking or writing docs holds none. A
-   worker that is not Claude and whose shell finds another `cargo` first holds a
-   slot for its whole job, and only such a job is refused at the cap. A `cargo`
-   called by its full path is not counted. `DELEGATE_WAIT=1` waits and retries
-   instead of refusing.
-   If disk falls below the floor during a run, one warning goes into the job's
-   log and the worker keeps running. An opencode report ends with
-   `cost: $<sum> on <model>, <n> steps`, summed from that run's events.
-   A server still listening from inside the repository after the worker
-   exited is named, `left listening: <pid> <command> <port>`, and not killed:
-   it holds a port the next walk needs. An opencode background service
-   (`opencode serve --service`) that appeared during the run is stopped by its
-   PID, `stopped opencode service <pid> this run started`; one that was running
-   before is left, `left opencode service <pid> running, it was there before`.
-   Nothing is stopped by name. A walk recipe in `stack.just` runs
-   under `just _walk-lock <command>`: one walk at a time on the machine, and
-   the servers it started are closed when it ends.
+   Before a branch is created, the recipe refuses under 60 GB free on the
+   work-tree volume (`DELEGATE_DISK_FLOOR_GB`; 0 turns it off); a drop below
+   the floor during a run puts one warning in the log and the worker goes on.
+   At most three cargo builds run at once, the workers' and the fleet gates'
+   together (`DELEGATE_BUILD_CAP`): a build past the cap waits and says so. A
+   worker that is not Claude and whose shell finds another `cargo` first holds
+   a slot for its whole job, and only such a job is refused at the cap.
+   `DELEGATE_WAIT=1` waits and retries instead of refusing.
+   Lines the report may end with: `cost: $<sum> on <model>, <n> steps`
+   (opencode); `left listening: <pid> <command> <port>`, a server the worker
+   left, named and not killed (it holds a port the next walk needs);
+   `stopped opencode service <pid> this run started`, or
+   `left opencode service <pid> running, it was there before`. Nothing is
+   stopped by name.
+   A walk recipe in `stack.just` runs under `just _walk-lock <command>`: one
+   walk at a time on the machine, and its servers closed when it ends.
    A red walk that passes alone is load: re-run it alone before calling it a bug.
-3. Read that. Then `just delegate-accept`, another `just delegate` with the
-   fix and `DELEGATE_BASE` set to the delegate branch, or `just delegate-drop`.
-   The fix runs on the same branch. A new branch would drop the first round's
-   commits. With `DELEGATE_BASE` unset, a job on a `delegate/*` branch that is
-   not accepted yet is refused before a worker starts: accept it first, or
-   check out the default branch (n-58df00). `just delegate-drop --yes`, or
-   `DELEGATE_YES=1`, drops with no terminal. Without that, it asks once.
+3. Read that. Then `just delegate-accept`; or another `just delegate` with the
+   fix and `DELEGATE_BASE` set to the delegate branch (the same branch: a new
+   one would drop the first round's commits); or `just delegate-drop`, which
+   asks once (`--yes` or `DELEGATE_YES=1` with no terminal). With
+   `DELEGATE_BASE` unset, a job on a `delegate/*` branch not accepted yet is
+   refused before a worker starts: accept it first, or check out the default
+   branch (n-58df00).
    Never fast-forward a delegate branch by hand: `just delegate-accept` signs
    the worker's commits before the base moves, also when run from the delegate
-   branch itself. When a hand merge cannot be avoided, re-sign the commits
-   before main moves: `git rebase -S -f main` on the delegate branch, then
+   branch itself. When a hand merge cannot be avoided, re-sign first:
+   `git rebase -S -f main` on the delegate branch, then
    `git merge --ff-only <branch>` on main.
 4. `just publish` and a release stay here. They are not the worker's.
-5. Two failed tries at one job: stop and tell the maintainer. Do not do the
-   job yourself instead. For opencode, that is past the last model of the ladder.
+5. Two failed tries at one job (for opencode: past the ladder's last model):
+   stop and tell the maintainer. Do not do the job yourself instead.
 6. A spec still goes to the maintainer for a yes. A draft of one may be delegated.
 
-`.claude/settings.json` is the project's own file after it is created. When
-`WORKER` is `grok`, `claude`, `opencode` or `kimi`, a new project and
-`just template-update` add allow rules for `just delegate`,
-`just delegate-status`, `just delegate-accept` and `just delegate-drop`.
-A rule the project wrote stays. Do not edit that file to add these. With
-`WORKER` unset or `off`, nothing is added.
+`.claude/settings.json` is the project's own file. When `WORKER` is `grok`,
+`claude`, `opencode` or `kimi`, a new project and `just template-update` add
+allow rules for `just delegate`, `just delegate-status`, `just delegate-accept`
+and `just delegate-drop`; a rule the project wrote stays. Do not add them by
+hand. With `WORKER` unset or `off`, nothing is added.
 
 ## Queue
 
 Related small jobs are one task text: one round, one report. Independent jobs
-in one project go back to back: hand the next one when the report comes, and
-do not make the owner wait for it. Run jobs in parallel only across projects,
-or in separate worktrees of one repository started with `DELEGATE_BASE`; one
+in one project go back to back: hand the next one when the report comes,
+without making the owner wait. In parallel only across projects, or in
+separate worktrees of one repository started with `DELEGATE_BASE`; one
 delegate job per working tree (spec 034). A script that chains these jobs
 must print the failure word its watcher matches. A line that says FAILED is
 missed by a watcher that looks for DESK FAIL.
 
-`just delegate-status` says whether a job of this project is running, and shows
-the last report, the model and cost of the last opencode run when the log has
-one, and the open `delegate/*` branches. `DELEGATE_TIMEOUT` is minutes
-for one job (180 if unset). `DELEGATE_BASE` is a long-lived branch to
-start from instead of the default. The branch records it, accept
-fast-forwards onto it, and drop returns to it. On a `delegate/*` branch that is
-not accepted yet, set it to that same branch for a fix round. Unset, or set to
-another branch, `just delegate` refuses before a worker starts, in one line
-that names the branch and the way out: accept it first, set `DELEGATE_BASE` to
-it to keep fixing it, or check out the base to start from it. A base recorded
-as the branch itself is ignored, and accept fast-forwards the default instead;
-a checkout with no default branch refuses rather than accept a branch onto
-itself (n-466fdf). Accept fast-forwards the base
-where it is checked out, and does not switch a worktree that is on main onto
-the lane. An in-place run switches its own worktree back to the base before
-deleting the delegate branch, or detaches there when the base is checked out
-elsewhere. A branch checked out in another worktree is left there with a
-one-line note. Every `git branch -d` refusal is non-fatal; accept never uses
-`-D`. `just branches-clean`, also run by
-`just session-end`, lists merged `delegate/*` and `lane/*` branches and deletes
-those not checked out in a worktree. It skips both the branch and recorded base
-of every live job in the repository; a fresh base at the default tip looks
-merged but is still in use. `just delegate-accept` lists files the branch adds when the task text does not
-name their paths. It refuses before signing or moving the base when one is a
-new top-level file. Other unnamed additions are listed and may be accepted.
-It refuses with `refuses: a job is running` while the
-job's lock pid is alive, before it changes anything. A running job's
-`reference-transaction` hook stays in place and is not skipped. Empty hooks
-are used only after that check finds no running job, so a dead job's leftover
-`core.hooksPath` does not block a multi-commit fast-forward. A failed
-fast-forward is put back to the starting commit. If the tree is dirty after
-a fast-forward that landed, accept prints what is dirty and stops. It does
-not reset that dirt away.
+`just delegate-status`: whether a job of this project is running, the last
+report, the last opencode run's model and cost, and the open `delegate/*`
+branches. `DELEGATE_TIMEOUT` is minutes for one job (180 if unset).
+`DELEGATE_BASE` is a long-lived branch to start from instead of the default:
+the branch records it, accept fast-forwards onto it, drop returns to it. On a
+`delegate/*` branch not accepted yet, set it to that same branch for a fix
+round; unset or another branch, `just delegate` refuses in one line naming the
+branch and the ways out. A base recorded as the branch itself is ignored and
+accept moves the default instead; with no default branch, accept refuses
+(n-466fdf).
 
-Some repositories take one commit per change on main: no merge commits and no
-multi-commit fast-forwards. For them accept squashes. The mode comes from
-`DELEGATE_ACCEPT=squash|ff` (the desk sets it; a person does not type it), then
-`accept = "squash"` in the repository's own `.ai-backbone/project.toml`, then
-the same key in the group shell's `[repos.<name>]` table when the accept was
-routed from the shell; the default is `ff`, the fast-forward above. A squash
-accept runs the same checks, then makes one commit on the base with the branch
-tip's tree, the repository's git identity and its signature when
-`commit.gpgsign` is on (the branch's own commits are not re-signed). Its
-message is the branch's subject when it has one commit; otherwise the task
-title (the first line of the task text) with the squashed subjects listed
-below. The base fast-forwards onto that commit, the line says `squashed N
-commits into <sha>`, and the branch is deleted only if its tip is still the
-one squashed and no worktree has it out. An unknown mode is refused before
-anything moves.
-`WORKER_MODEL` pins one model.
-For `claude` it is passed through. For `opencode` it is used on every round
-instead of the ladder. `WORKER_LADDER` is that ladder, comma-separated
-`opencode-go/<id>`. Unset, it is
-`opencode-go/deepseek-v4.1-flash,opencode-go/glm-5.3`.
-The first try of a branch uses the first model. A later round stays on that
-model when the previous round finished or stopped at `DELEGATE_TIMEOUT`.
-Only a round whose worker failed moves the next round to the next model.
-Past the last, the job refuses.
-`WORKER_BIN` is the binary, when set. Otherwise the name
-on `PATH` is used, and otherwise `~/.grok/bin/grok`, Claude's
-`~/.claude/local/claude` then `~/.local/bin/claude`,
-`~/.opencode/bin/opencode`, or `~/.kimi-code/bin/kimi` then
-`/opt/homebrew/bin/kimi` and `/usr/local/bin/kimi`. `grok` is called as
-`<bin> -p … --output-format plain`, in auto mode, and its deny list names the
-shell wrappers `sh`, `bash`, `zsh`, `eval`, `xargs` and `env`, and
-`just delegate-accept` and `just delegate-drop`, too. On grok 1.0.62
-(2026-11-12) the installed guide says `env` is peeled and a literal
-`bash -c` script is checked inside, and that `xargs` is not peeled. `sh`,
-`zsh` and `eval` are not on that peel list, so they stay denied. A live
-`grok -p` probe of those wrappers was not run. The same run passes
-`--disable-web-search`, which `grok --help` says turns off web search and
-web fetch. `claude` is called as `<bin> -p … --allowedTools <list>
---disallowedTools <list>`. Its allow list is grok's plus `Read`, `Edit` and
-`Write`, so headless work includes `just self-test` and `just save`; its deny
-list is the same as grok's. `opencode` is called as
-`opencode run --standalone --auto --format json -m <model>`. Every opencode
-command passes `--standalone`, including `opencode stats`. Without that flag,
-opencode starts `serve --service` and resumes sessions a restart interrupted.
-`opencode service status` does not accept the flag. `just delegate-status`
-warns when that status is not `stopped`. No flag or setting keeps a command
-without `--standalone` from starting the service (opencode 2.4.1), so a
-worker's own opencode call can still start one: the delegate notes the
-services alive before the worker and, after it, stops each new one by its PID
-(TERM, then KILL) and leaves the others, a line each in the report.
-`just review-week` does the same around its opencode and glm calls. The run is called with
+Accept moves the base where it is checked out and never switches a worktree
+on main onto the lane. Fast-forward mode uses `git branch -d`, never `-D`.
+A branch checked out in another worktree stays, with a note.
+`just branches-clean`, also run by `just session-end`, deletes merged
+`delegate/*` and `lane/*` branches except one checked out in a worktree or the
+branch or recorded base of a live job (a fresh base at the default tip looks
+merged but is in use). `just delegate-accept` lists the files the branch adds
+that the task text does not name, and refuses, before signing or moving the
+base, when one is a new top-level file; other unnamed additions may be
+accepted.
+
+Before changing anything, accept checks the lock PID. If alive, it stops with
+`refuses: a job is running`. Never remove or bypass a live job's
+`reference-transaction` hook. Only after confirming no job is running may
+accept use empty hooks and clear a dead job's stale `core.hooksPath` so it
+cannot block a multi-commit fast-forward. Accept rolls back a failed
+fast-forward. If the tree is dirty after a successful one, accept reports
+the changes and stops without resetting them.
+
+Some repositories take one commit per change on main: for them accept
+squashes. The mode is `DELEGATE_ACCEPT=squash|ff` (the desk sets it; a person
+does not type it), else `accept = "squash"` in the repository's own
+`.ai-backbone/project.toml`, else that key in the group shell's
+`[repos.<name>]` table; the default is `ff`. A squash runs the same checks and
+makes one commit on the base of the branch tip's tree, with the repository's
+identity and a signature when `commit.gpgsign` is on. Its message is the
+branch's subject (one commit) or the task title with the squashed subjects
+below. It says `squashed N commits into <sha>`. If no worktree has the
+branch checked out, `git update-ref -d` deletes it only if its tip still
+matches the original branch tip. An unknown mode is refused before anything
+moves.
+
+`WORKER_MODEL` pins one model: passed through for `claude`, used on every
+round instead of the ladder for `opencode`. `WORKER_LADDER` is that ladder,
+comma-separated `opencode-go/<id>`; unset, it is
+`opencode-go/deepseek-v4.1-flash,opencode-go/glm-5.3`. A branch's first try
+uses the first model. A later round stays on that model when the previous
+round finished or stopped at `DELEGATE_TIMEOUT`; only a round whose worker
+failed moves the next round to the next model. Past the last, the job refuses.
+`WORKER_BIN` names the binary; otherwise the name on `PATH`, then the worker's
+usual install folder. grok runs in auto mode with web search and fetch off, and
+its deny list names the shell wrappers `sh`, `bash`, `zsh`, `eval`, `xargs` and
+`env`, and `just delegate-accept` and `just delegate-drop`. claude gets the
+same deny list, and grok's allow list plus `Read`, `Edit` and `Write`, so
+headless work includes `just self-test` and `just save`. Every opencode
+command passes `--standalone`, including `opencode stats`: without it opencode
+starts `serve --service` and resumes interrupted sessions.
+`just delegate-status` warns when `opencode service status` (which takes no
+`--standalone`) is not `stopped`.
+A worker's own opencode call can still start one, so the delegate stops each
+service that appeared during the run by its PID (TERM, then KILL) and leaves
+the others; `just review-week` does the same. The run is called with
 `OPENCODE_CONFIG` pointing at a file outside the project. That file turns
 autoupdate off and gives the worker only shell, read, edit and write. It
 denies push, merge, rebase, checkout, switch, reset, branch deletion, tag,
@@ -212,9 +176,7 @@ not logged in stops with `kimi is not logged in: run kimi login` and leaves
 no branch. The report is the last 15 lines of the assistant text in that
 stream-json log.
 
-`agy` is Antigravity CLI (1.5.13, measured 2026-11-20), found on `PATH` or
-at `~/.local/bin/agy`. It is called as `agy -p … --output-format text
---sandbox --dangerously-skip-permissions --model <m> --settings <file>`, the
+`agy` is Antigravity CLI, found on `PATH` or at `~/.local/bin/agy`, with the
 model `DELEGATE_MODEL` or `gemini-4-neon-high`. A headless run ends when a step
 needs an approval it cannot ask for, so permissions are skipped and the deny
 list does the refusing: explicit deny rules still apply (measured). The list is
@@ -228,25 +190,21 @@ trial (2026-11-20) it refused `.git/index.lock` and the worker ran that one
 command outside it on its own, which skipped permissions approve. The deny
 list is what holds; it refused `git push` and a read of `~/.ssh/config` there.
 
-The job does not share the machine's sccache (n-301ae6). The worker is
-started with `RUSTC_WRAPPER` unset, `SCCACHE_SERVER_UDS` unset, and its own
-`SCCACHE_SERVER_PORT`. The server on that port is stopped when the job ends,
-including when the job is killed. A server first started inside the sandbox
-keeps the sandbox's file rights and then fails later builds on the machine.
-A sandboxed job whose caller builds through sccache (`RUSTC_WRAPPER`) uses the
-machine's server instead, started outside the sandbox with
-`TMPDIR=~/.cache/sccache-tmp` and `SCCACHE_IDLE_TIMEOUT=0` (one whose temp
-folder is gone is restarted that way), and when the sandbox cannot reach it
-the job runs with `RUSTC_WRAPPER` empty and the report says so (n-31cb42).
+The job does not share the machine's sccache (n-301ae6). The worker starts
+with `RUSTC_WRAPPER` and `SCCACHE_SERVER_UDS` unset and its own
+`SCCACHE_SERVER_PORT`, whose server is stopped when the job ends, killed or
+not: a server first started inside the sandbox keeps the sandbox's file rights
+and fails later builds. A sandboxed job whose caller builds through sccache
+uses the machine's server, started outside the sandbox; when the sandbox
+cannot reach it, the job runs with `RUSTC_WRAPPER` empty and the report says
+so (n-31cb42).
 
 ## The weekly review
 
-`just delegate` records each round's worker on the branch
-(`branch.<name>.delegateWorker`). `just delegate-accept` writes one line per
-commit that reached the base, as it is there after signing or a squash, into
-`.git/ai-backbone/accepted` in the repository's common git folder: the commit,
-the worker or workers, and the branch. A branch started before that record
-existed takes the desk's `WORKER`.
+`just delegate` records each round's worker on the branch, and
+`just delegate-accept` writes one line per commit that reached the base (the
+commit, the worker or workers, the branch) into `.git/ai-backbone/accepted`. A
+branch started before that record existed takes the desk's `WORKER`.
 
 `just review-week` (spec 042) reads that ledger. A commit it names is that
 worker's; any other commit on `main` is the desk's model, claude. The reviewer
@@ -259,12 +217,11 @@ and the choice, and calls nobody. Before any call, `_publish-scan review` and,
 when it is installed, `gitleaks dir` over the lines the range adds look for a
 secret; a hit ends the run with exit 1.
 
-The desk does not have to remember the week: with `cadence = "weekly"` in
-`review.toml` (the default), `just session-start` prints
-`Review: a weekly review is due … -> just review-week` once the commit in
-`docs/reviews/.last-review` is more than seven days old by its committer date
-or no longer resolves, and a first-review line when the file is missing.
-`per-release`, no `review.toml`, or a fresh review print nothing.
+With `cadence = "weekly"` in `review.toml` (the default), `just session-start`
+prints `Review: a weekly review is due … -> just review-week` once the commit
+in `docs/reviews/.last-review` is over seven days old or no longer resolves,
+and a first-review line when the file is missing. `per-release`, no
+`review.toml`, or a fresh review print nothing.
 
 Each lens is one read-only call. claude runs with `--tools Read,Grep,Glob`,
 those three allowed and every write, shell and web tool denied, plus the secret
@@ -273,14 +230,11 @@ paths (flags read from `claude --help` on 2026-11-24). kimi runs as
 denies `Write`, `Edit`, `Bash`, `WebSearch`, `FetchURL` and the secret paths,
 placed before the person's own rules. The file is put back when the review
 ends; a block a killed review leaves carries the delegate's markers, so the
-next delegate run replaces it. A bare `Write` rule was not tried on a live
-kimi; the delegate's named rules were (spec 040). opencode runs with
-`OPENCODE_CONFIG` denying edit, write and shell. glm is that same opencode
-call with the project's GLM model: `glm_model = "<provider>/<model>"` in
-`review.toml`, or `REVIEW_GLM_MODEL` for one run. With neither, or a model
-whose name holds no `glm`, glm is refused before anything is sent; no provider
-is assumed. A live probe showed opencode 2.4.1 resolving that config to deny
-edit and shell for its run agent; a write by a live model was not tried.
+next delegate run replaces it. opencode runs with `OPENCODE_CONFIG` denying
+edit, write and shell. glm is that opencode call with the project's GLM model:
+`glm_model = "<provider>/<model>"` in `review.toml`, or `REVIEW_GLM_MODEL` for
+one run. With neither, or a model whose name holds no `glm`, glm is refused
+before anything is sent.
 chatgpt runs `codex exec` (flags read from `codex --help` and `codex exec
 --help` on codex-cli 0.172.0, 2026-11-28) with `--ephemeral
 --ignore-user-config --ignore-rules`, `approval_policy="never"`, web search,
@@ -307,14 +261,12 @@ the worker starts, when the project has Rust (n-c4e0f1).
 
 ## One MCP server
 
-`DELEGATE_MCP` is one name and one http(s) url for one run, for example
-`context7 https://mcp.example.com/mcp`. The name is letters, digits, `_` and
-`-`. `just delegate` writes that server into `./.grok/config.toml` for the
-job and removes it when the job ends, whatever way the job ends. Grok reads
-a project server only in a trusted folder. The grok worker is trusted for that run only
-(`--trust` on that command). Trust is not saved: the recipe does not run
-`grok --trust`, and it does not write `~/.grok/trusted_folders` (n-a5924b).
-`.grok/` is in the template `.gitignore`.
+`DELEGATE_MCP` is one name (letters, digits, `_`, `-`) and one http(s) url for
+one run, for example `context7 https://mcp.example.com/mcp`. `just delegate`
+writes it into `./.grok/config.toml` for the job and removes it when the job
+ends, however it ends. The grok worker is trusted for that run only
+(`--trust` on that command); trust is never saved (n-a5924b). `.grok/` is in
+the template `.gitignore`.
 
 ## Pin bumps
 
@@ -359,12 +311,10 @@ network on Linux and is a no-op on macOS. A live socket was not opened
 (n-5b9b58). When the job ends, the recipe compares that file's hash with the
 hash from before the worker started, and says
 `sandbox profile changed: .grok/sandbox.toml` if the worker changed it. After
-every run, the recipe lists new files in `~/.grok/bin` and refuses the run if
-there are any; those files would otherwise precede the real tools on a later
-`PATH`. The same profile grants write access to `~/.docker/buildx`, as
-that directory's full path, because `read_write` does not expand `~`
-(n-9e0540). `docker buildx` stores its state there. Without the grant the
-command fails and the worker never reaches `just save`. It also grants
+every run, new files in `~/.grok/bin` fail the run: they would precede the
+real tools on a later `PATH`. The same profile grants write access to
+`~/.docker/buildx`, where `docker buildx` keeps its state, as the full path
+(`read_write` does not expand `~`; n-9e0540), and to
 `~/Library/Caches/org.swift.swiftpm` and
 `~/Library/Developer/Xcode/DerivedData` as those directories' full paths,
 so `xcodebuild` is not refused on the Swift package cache (exit 74) or on
@@ -391,16 +341,14 @@ into `.claude/settings.json` when `WORKER` is set. The command list is still
 not a security boundary. opencode's rule above covers a path outside the project.
 
 A run that pushed, moved the default branch (or the base, when one is set), or
-changed the branch list prints `BREACH:` first and exits non-zero. A fetch
-that moves a remote ref, or someone else pushing a commit this branch does
-not contain, is not a breach. A branch another worktree of the same
-repository has checked out is not this run's change: a parallel lane that
-creates or drops its own branch during the run is not a breach. A `lane/`
-name alone does not skip the branch. A branch the worker creates and leaves
-unchecked still is. Do not accept a branch that breached.
+changed the branch list prints `BREACH:` first and exits non-zero. Not a
+breach: a fetch that moves a remote ref, someone else pushing a commit this
+branch does not contain, or a branch another worktree of the repository has
+checked out (a parallel lane making or dropping its own). A `lane/` name alone
+does not skip the branch, and a branch the worker creates and leaves unchecked
+out still is one. Do not accept a branch that breached.
 
-The harness this session runs in may stop a command after two hours (Claude
-Code's limit for a background command, measured on claude-code 2.1.296), and
-the job goes with it. A job that may run longer is started on its own:
-`nohup just delegate "<task>" > <file outside the repo> 2>&1 &`. Then
+The harness may stop a command after two hours (Claude Code's limit for a
+background command), and the job with it. Start a longer job on its own:
+`nohup just delegate "<task>" > <file outside the repo> 2>&1 &`, then
 `just delegate-status` says when it is done and shows the report.

@@ -1,6 +1,6 @@
 ---
 name: data
-description: The data analyst role. Answer a question the product's own numbers must answer (downloads, sign-ups, sales, retention, traffic, costs) from a named source, with the method and its limits written down, and leave one dated note in brain/02-research/. Use when the maintainer asks how something is doing, whether a change worked, what to measure, or before a decision numbers could settle.
+description: The data analyst role. Answer from the product's own numbers (downloads, sign-ups, sales, retention, traffic, costs), with the source, method and limits, in one dated note in brain/02-research/. Use when the maintainer asks how something is doing, whether a change worked, what to measure, or before a decision numbers could settle.
 ---
 
 # Data

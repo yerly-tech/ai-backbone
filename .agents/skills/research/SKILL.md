@@ -1,6 +1,6 @@
 ---
 name: research
-description: The researcher role. Answer a question the web, the market or the field must answer, with every claim traced to a dated source and the unverified ones marked, and leave one dated note in brain/02-research/. Use when the maintainer asks to research, compare, look into or find out about tools, competitors, markets, prices, laws or anything outside the repo, and before a spec that rests on facts about the world.
+description: The researcher role. Answer a question the web, the market or the field must answer, each claim traced to a dated source or marked unverified, in one dated note in brain/02-research/. Use when the maintainer asks to research, compare or find out about tools, competitors, markets, prices or laws, and before a spec resting on facts about the world.
 ---
 
 # Research

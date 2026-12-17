@@ -1,6 +1,6 @@
 ---
 name: team
-description: The roles an agent takes on in this repo (product manager, architect, engineer, reviewer, researcher, data analyst, marketer, with the maintainer as team lead), what each reads and writes, and how work passes from one to the next. Use when a request is bigger than one task, when it is unclear which role a job belongs to, when work moves from building to selling, or when adding a role of the project's own.
+description: The roles an agent takes on here (product manager, architect, engineer, reviewer, researcher, data analyst, marketer; the maintainer leads), what each reads and writes, and how work passes on. Use when a request is bigger than one task, its role is unclear, work moves from building to selling, or a project adds a role of its own.
 ---
 
 # Team
@@ -103,9 +103,6 @@ skill to follow, and say how many before starting them.
 
 ## When a worker builds
 
-With `WORKER` set to `claude`, `opencode`, `agy`, `kimi` (on its way out) or `grok` (retired), the session
-manages and writes no product code. One task goes out with `just delegate`, then the report, then
-accept, fix or drop. The steps are the `delegate` skill. `just publish` and
-a release stay with the session. Two failed tries at one job go to the
-maintainer. With `WORKER` unset or `off`, or that worker not installed, the
-session does the work itself, as before.
+With `WORKER` set (`claude`, `opencode`, `agy`, `kimi` on its way out, or
+`grok`, retired), the session manages and writes no product code, as AGENTS.md
+section 3 says; the steps are the `delegate` skill.

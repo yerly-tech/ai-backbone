@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Turn an idea into a one-page spec in docs/specs before writing code. Use whenever the maintainer asks for a feature, a change larger than a small fix, or says "I want to build X". Covers just spec, filling the template, asking questions one per turn, getting approval, checking the acceptance list before done, and closing the spec.
+description: Turn an idea into a one-page spec in docs/specs before writing code. Use when the maintainer asks for a feature, a change larger than a small fix, or says "I want to build X". Covers just spec, the template, one question per turn, approval, the acceptance walk, night specs and closing the spec.
 ---
 
 # Spec
@@ -40,20 +40,15 @@ Anything bigger than a small fix gets a spec first. One file, one page, English.
 6. Before `done`, walk the **Acceptance** list line by line against what was
    built and show the maintainer a short table: holds / not yet. Anything not
    yet met becomes a new **Task**. Tick each line (`- [x]`) as it is checked,
-   so the file itself says the list was walked; `just session-start` names a
-   done spec with a box still open. A line that cannot hold yet is marked
-   `- [~]` and says why on the line. Never call it done on memory.
-   `just session-start` names a done spec's `[~]` acceptance lines as waiting
-   for the owner.
-7. When every line holds, set `status: done` and save. Then `just release`:
-   a spec done is the moment the project gets its next version, the CalVer
-   `YY.M.PATCH` of the day (spec 039). A fix on its own between specs is
-   `just release` too; `patch`, `minor` and `major` are accepted and all mean
-   the same next CalVer version. A spec that names a SemVer version (a first
-   `0.1.0`) is released with `just release 0.1.0`, and in a project whose
-   `.ai-backbone/project.toml` says `versions = "semver"` every release names
-   its version. If the idea is dropped, set
-   `status: abandoned` and say why in one line. Never delete a spec.
+   so the file itself says the list was walked. A line that cannot hold yet is
+   marked `- [~]` and says why on the line. Never call it done on memory.
+   `just session-start` names a done spec with a box still open, and its
+   `[~]` lines as waiting for the owner.
+7. When every line holds, set `status: done`, save, and `just release`: a
+   spec done is the moment of the project's next CalVer version (spec 039;
+   the session skill's "Public standards" has the SemVer cases). If the idea
+   is dropped, set `status: abandoned` and say why in one line. Never delete
+   a spec.
 
 ## Night specs
 
