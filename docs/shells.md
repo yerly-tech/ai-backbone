@@ -197,7 +197,7 @@ block by the upstream's rules, and a warning to hold new pull requests while
 our runs are 50 or more, or a fifth, of the queue. A fork with nothing wrong adds
 no line.
 
-Issue and pull-request text has a three-step gate. Start the body from the
+Issue, pull-request and comment text has a three-step gate. Start the body from the
 upstream's own template and keep it in a file outside the public fork. A draft
 records the exact target, title and body; a pull request also records its base
 and topic branch:
@@ -205,9 +205,18 @@ and topic branch:
 ```bash
 just fork-draft <name> issue <owner/repo> "Title" path/to/body.md
 just fork-draft <name> pr <owner/repo> "Title" path/to/body.md <base> <branch>
-just fork-approve <name> issue   # or pr <branch>: prints and approves the exact fields
-just fork-post <name> issue      # or pr <branch>: the only command that posts it
+just fork-draft <name> comment <number> "" path/to/body.md
+just fork-approve <name> issue   # or pr <branch>, comment <number>: prints and approves the exact fields
+just fork-post <name> issue      # or pr <branch>, comment <number>: the only command that posts it
 ```
+
+A `comment` is a reply on an existing upstream issue or pull request. Its target
+is the number; the repository is the fork's recorded upstream, which must be an
+`owner/repo` address, and is part of the approved text. A comment has no title,
+so the title is `""` (anything else is refused). Each number keeps its own draft,
+`drafts/comment-<number>.json`, and `fork-post` sends it to
+`repos/<owner>/<repo>/issues/<number>/comments`, which GitHub also uses for a
+pull request's conversation.
 
 A pull request goes from your fork into the upstream, so its head is
 `<fork-owner>:<branch>`. `fork-draft` reads the owner from the fork's `origin`
@@ -220,7 +229,7 @@ name the branches when there are several. An old single `drafts/pr.json` is
 moved to its branch name once and must be approved again.
 
 Approval covers every recorded field as one exact text. Changing even one
-character of the target, title, body, base, branch or head makes `fork-post`
+character of the target, title, body, base, branch, head or repository makes `fork-post`
 refuse; read and approve the changed draft again. A worker cannot approve, post
 or push. The draft and approval stay in `brain/forks/<name>/drafts/`, never in
 the fork.

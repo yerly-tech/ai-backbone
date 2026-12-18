@@ -171,6 +171,41 @@ git -C repos/sample remote set-url origin "$f47_origin"
 check "a worker cannot use the separate fork-push command" \
   "says 'worker can never push' env AI_BACKBONE_FORK_WORKER=1 just fork-push sample"
 
+# A comment draft on an existing upstream issue or pull request (issue #4).
+printf 'A reply.\nSecond line.\n' > "$tmp/f47-comment-body"
+f47_state=brain/forks/sample/state.json
+f47_comment=brain/forks/sample/drafts/comment-12.json
+cp "$f47_state" "$tmp/f47-state.bak"
+check "a comment draft is refused when the upstream is not an owner/repo address" \
+  "says 'not an owner/repo address' just fork-draft sample comment 12 '' '$tmp/f47-comment-body' && [ ! -e '$f47_comment' ]"
+perl -pi -e 's#"upstream": "[^"]*"#"upstream": "upstream-owner/example"#' "$f47_state"
+check "a comment draft is refused when the upstream is a relative path with two components" \
+  "says 'not an owner/repo address' just fork-draft sample comment 12 '' '$tmp/f47-comment-body' && [ ! -e '$f47_comment' ]"
+perl -pi -e 's#"upstream": "[^"]*"#"upstream": "https://forge.example/upstream-owner/example.git"#' "$f47_state"
+check "a comment target that is not a number is refused" \
+  "says 'issue or pull-request number' just fork-draft sample comment upstream-owner/example '' '$tmp/f47-comment-body' && says 'issue or pull-request number' just fork-draft sample comment 12x '' '$tmp/f47-comment-body' && says 'issue or pull-request number' just fork-draft sample comment 0 '' '$tmp/f47-comment-body'"
+check "a comment has no title" \
+  "says 'no title' just fork-draft sample comment 12 'A title' '$tmp/f47-comment-body' && [ ! -e '$f47_comment' ]"
+check "a comment draft records the repository, number and exact body, and approval is separate" \
+  "just fork-draft sample comment 12 '' '$tmp/f47-comment-body' && grep -q '\"repo\": \"upstream-owner/example\"' '$f47_comment' && grep -q '\"approved_digest\": \"\"' '$f47_comment' && just fork-approve sample comment 12 >/dev/null && ! grep -q '\"approved_digest\": \"\"' '$f47_comment'"
+check "a worker cannot post even an approved comment" \
+  "says 'worker can never post' env AI_BACKBONE_FORK_WORKER=1 AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
+check "one changed character in an approved comment body refuses the post" \
+  "perl -pi -e 's/A reply/A Reply/' '$f47_comment' && says 'differs from the approved exact text' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
+perl -pi -e 's/A Reply/A reply/' "$f47_comment"
+check "a changed comment repository refuses the post" \
+  "perl -pi -e 's#upstream-owner/example#upstream-owner/examplf#' '$f47_comment' && says 'differs from the approved exact text' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
+perl -pi -e 's#upstream-owner/examplf#upstream-owner/example#' "$f47_comment"
+comment_posts=$(wc -l < "$tmp/f47-posts" | tr -d ' ')
+check "an approved comment is refused, with no forge call, after the fork's upstream changed" \
+  "perl -pi -e 's#\"upstream\": \"[^\"]*\"#\"upstream\": \"https://forge.example/other-owner/example.git\"#' '$f47_state' && says 'not the fork.s upstream' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $comment_posts ] && says 'not the fork.s upstream' just fork-approve sample comment 12"
+perl -pi -e 's#other-owner/example#upstream-owner/example#' "$f47_state"
+check "an approved comment draft copied under another number is refused, with no forge call" \
+  "cp '$f47_comment' brain/forks/sample/drafts/comment-13.json && says 'targets #12, not #13' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 13 && says 'targets #12, not #13' just fork-approve sample comment 13 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $comment_posts ]"
+check "posting the approved comment sends only its body to the issue's comments endpoint, once" \
+  "env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12 && [ \$(wc -l < '$tmp/f47-posts' | tr -d ' ') -eq $((comment_posts + 1)) ] && tail -n 1 '$tmp/f47-posts' | grep -q '\"endpoint\": \"repos/upstream-owner/example/issues/12/comments\"' && tail -n 1 '$tmp/f47-posts' | grep -q '\"payload\": {\"body\": \"A reply.\\\\nSecond line.\\\\n\"}' && says 'already posted' env AI_BACKBONE_FORK_FORGE='$tmp/f47-forge.py' FAKE_FORK_LOG.calls='$tmp/f47-forge-calls' FAKE_FORK_LOG.posts='$tmp/f47-posts' just fork-post sample comment 12"
+cp "$tmp/f47-state.bak" "$f47_state"
+
 # Cached session summaries (task 6): one line per fork, no refresh or forge call.
 env AI_BACKBONE_FORK_FORGE="$tmp/f47-forge.py" FAKE_FORK_LOG.calls="$tmp/f47-forge-calls" just fork-refresh sample >/dev/null
 perl -pi -e 's/\"refreshed_epoch\": [0-9]+/\"refreshed_epoch\": 1/' brain/forks/sample/cache.json

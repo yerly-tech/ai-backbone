@@ -5442,7 +5442,7 @@ fork-rules-ack name:
     set -euo pipefail
     "$(just _py)" .ai-backbone/forks.py rules-ack "$1"
 
-# Record an issue or pull-request draft; the body file supplies the exact text.
+# Record an issue, pull-request or comment draft; the body file supplies the exact text.
 [group('session')]
 [positional-arguments]
 fork-draft name kind target title body-file base="" branch="":
