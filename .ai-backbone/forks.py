@@ -179,28 +179,49 @@ def sync_fork(name):
     print(f"Push is a separate approved step: just fork-push {name}")
 
 
+def git_bytes(args, repo):
+    try:
+        result = subprocess.run(
+            ["git"] + args, cwd=str(repo), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ForkError(f"git could not finish: {exc}") from exc
+    if result.returncode:
+        raise ForkError(f"git {args[0]} failed: {result.stderr.decode('utf-8', 'replace').strip()}")
+    return result.stdout
+
+
+def rule_blobs(repo, branch=""):
+    """The committed rule files of a local branch's tip (HEAD without a branch), read from the object store.
+
+    Ignored and untracked files (node_modules/*/CONTRIBUTING.md) are never part of it, so the
+    acknowledged digest and the digest of a branch come from the same set of files."""
+    ref = f"refs/heads/{branch}" if branch else "HEAD"
+    listing = git_bytes(["ls-tree", "-r", "-z", "--name-only", ref], repo)
+    names = sorted(
+        n.decode("utf-8", "replace") for n in listing.split(b"\0")
+        if n and n.decode("utf-8", "replace").rsplit("/", 1)[-1] in ("AGENTS.md", "CONTRIBUTING.md")
+    )
+    return [(n, git_bytes(["cat-file", "blob", f"{ref}:{n}"], repo)) for n in names]
+
+
 def rule_files(repo):
-    found = []
-    for root, dirs, files in os.walk(str(repo)):
-        dirs[:] = sorted(d for d in dirs if d != ".git")
-        for filename in sorted(files):
-            if filename in ("AGENTS.md", "CONTRIBUTING.md"):
-                path = Path(root) / filename
-                found.append((path.relative_to(repo).as_posix(), path))
-    return sorted(found, key=lambda item: item[0])
+    return [(name, Path(repo) / name) for name, _ in rule_blobs(repo)]
 
 
-def rules_digest(repo):
+def rules_digest(repo, branch=""):
     digest = hashlib.sha256()
-    for name, path in rule_files(repo):
-        digest.update(name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    for name, data in rule_blobs(repo, branch):
+        data = data.replace(b"\r\n", b"\n")  # a checkout with autocrlf and the stored blob must agree
+        digest.update(name.encode("utf-8") + b"\0" + data + b"\0")
     return digest.hexdigest()
 
 
-def rules_check(name):
+def rules_check(name, branch=""):
     repo = repo_for(name)
     state = state_for(name)
-    current = rules_digest(repo)
+    current = rules_digest(repo, branch)
     if not state.get("rules_ack") or state.get("rules_ack") != current:
         raise ForkError(
             f"upstream rules for {name} are new or changed; delegation, pushing and posting stop until "
@@ -750,8 +771,8 @@ def main(argv):
         sync_fork(args[0])
     elif command == "refresh" and len(args) <= 1:
         refresh(args)
-    elif command == "rules-check" and len(args) == 1:
-        rules_check(args[0])
+    elif command == "rules-check" and len(args) in (1, 2):
+        rules_check(*args)
     elif command == "rules-ack" and len(args) == 1:
         rules_ack(args[0])
     elif command == "rules-task" and len(args) == 1:

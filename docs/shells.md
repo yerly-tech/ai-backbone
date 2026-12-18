@@ -147,6 +147,7 @@ file, private note or agent configuration is installed into its history.
 just fork <our-fork-url> <upstream-url>  # clone into repos/<name>/
 just fork-sync <name>                    # local default branch, fast-forward only
 just fork-push <name>                    # separately approved push to origin
+just fork-push <name> <branch>           # push that branch, no checkout needed
 just fork-refresh                        # refresh every fork's cache
 just fork-refresh <name>                 # or only one
 ```
@@ -157,6 +158,13 @@ pushes. After it, `fork-push` is the explicit remote-write step. `just publish`
 also passes every fork through the same secret and private-name gate before
 pushing its current branch to `origin`, then publishes the shell only to its own
 private remote. Neither command pushes to `upstream`.
+
+With a branch name, `fork-push` sends that local branch (`git push origin <branch>`)
+and leaves the fork's checkout alone, so a desk can push a pull-request branch
+without checking it out in the shared clone. The rules check reads the rule files of that branch's tip, not the working tree, so a rule changed
+only on the branch is refused until you acknowledge it. Only committed rule files count, on both sides, so an ignored `node_modules/*/CONTRIBUTING.md` changes nothing. The same
+scan runs, over that branch's commits and tags instead of `HEAD`. A missing branch
+or a `delegate/*` branch sends nothing, and says so before the rules check. Without a branch, nothing changes.
 
 In a fork, that scan (before `fork-push`, `just publish` and a plain
 `git push` alike) leaves out every commit a ref of `upstream` already has:

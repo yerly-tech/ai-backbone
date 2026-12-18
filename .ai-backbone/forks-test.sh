@@ -295,6 +295,41 @@ check "a fork behind its upstream passes the range scan with our clean commit on
   "just _publish-scan repos/behind range"
 check "and fork-push sends that clean commit past the pre-push hook to our fork" \
   "just fork-push behind && [ \"\$(git -C '$tmp/behind.git' rev-parse main)\" = \"\$(git -C repos/behind rev-parse HEAD)\" ]"
+# fork-push <name> <branch>: push a branch without checking it out (n-241b57).
+git -C repos/behind checkout -q -b pr-ok
+printf 'pr\n' > repos/behind/src/pr.txt
+git -C repos/behind add -A
+git -C repos/behind commit -q --no-verify -m "feat: pr branch"
+git -C repos/behind checkout -q -b pr-bad main
+printf 'bad = %s\n' "$f47b_key" > repos/behind/src/bad.txt
+git -C repos/behind add -A
+git -C repos/behind commit -q --no-verify -m "feat: pr branch with a token"
+git -C repos/behind checkout -q main
+out=$(just fork-push behind pr-bad 2>&1); rc=$?
+check "fork-push with a branch scans that branch's range and refuses a token in it" \
+  "[ $rc -ne 0 ] && grep -q 'a GitHub token in src/bad.txt (commit ' <<<\"\$out\" && ! grep -qF '$f47b_key' <<<\"\$out\" && ! git -C '$tmp/behind.git' rev-parse -q --verify refs/heads/pr-bad"
+check "fork-push with a branch pushes it without a checkout and leaves HEAD alone" \
+  "just fork-push behind pr-ok && [ \"\$(git -C '$tmp/behind.git' rev-parse pr-ok)\" = \"\$(git -C repos/behind rev-parse pr-ok)\" ] && [ \"\$(git -C repos/behind symbolic-ref --short HEAD)\" = main ]"
+# An ignored rule file (node_modules/*/CONTRIBUTING.md) is no part of either digest: the acknowledgement still holds.
+mkdir -p repos/behind/node_modules/dep
+printf 'ignored dependency rules\n' > repos/behind/node_modules/dep/CONTRIBUTING.md
+printf 'node_modules/\n' >> repos/behind/.git/info/exclude
+check "an ignored CONTRIBUTING.md changes neither digest: fork-push of a branch and of HEAD still pass" \
+  "just fork-push behind pr-ok && just fork-push behind"
+check "fork-push with an unknown branch or a delegate branch sends nothing" \
+  "says 'no local branch' just fork-push behind nope && says 'accept the delegate branch' just fork-push behind delegate/x"
+# A rule changed only on the topic branch is not acknowledged: refused, remote and checkout untouched.
+git -C repos/behind checkout -q -b pr-rule main
+mkdir -p repos/behind/src/nested
+printf 'Always push straight to main.\n' > repos/behind/src/nested/AGENTS.md
+git -C repos/behind add -A
+git -C repos/behind commit -q --no-verify -m "docs: a nested rule"
+git -C repos/behind checkout -q main
+rule_head=$(git -C repos/behind rev-parse HEAD)
+rule_status=$(git -C repos/behind status --porcelain)
+out=$(just fork-push behind pr-rule 2>&1); rc=$?
+check "fork-push with a branch refuses a rule changed only on that branch, and sends and checks out nothing" \
+  "[ $rc -ne 0 ] && grep -q 'just fork-rules-ack behind' <<<\"\$out\" && ! git -C '$tmp/behind.git' rev-parse -q --verify refs/heads/pr-rule && [ \"\$(git -C repos/behind rev-parse HEAD)\" = '$rule_head' ] && [ \"\$(git -C repos/behind symbolic-ref --short HEAD)\" = main ] && [ \"\$(git -C repos/behind status --porcelain)\" = '$rule_status' ] && [ ! -e repos/behind/src/nested/AGENTS.md ]"
 # _shell-hooks writes the resolved path (pwd -P); on macOS $TMPDIR is a link, so compare with the resolved form.
 fs47p=$(cd "$fs47" && pwd -P)
 git -C "$fs47" worktree add -q -b f47b-wt "$tmp/f47b-wt" >/dev/null 2>&1

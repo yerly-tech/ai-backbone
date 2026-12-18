@@ -5475,13 +5475,25 @@ fork-post name kind branch="":
 # The separately approved remote write for one fork, after rules and content scans.
 [group('safety')]
 [positional-arguments]
-fork-push name:
+fork-push name branch="":
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -n "${AI_BACKBONE_FORK_WORKER:-}" ]; then echo "Not sent: a worker can never push."; exit 1; fi
     dir="repos/$1"
-    "$(just _py)" .ai-backbone/forks.py rules-check "$1"
     just _shell-hooks "$dir"
+    if [ -n "${2:-}" ]; then
+      # A named branch goes out without a checkout: the scan reads that branch's range.
+      case "$2" in
+        delegate/*) echo "Not sent: accept the delegate branch before pushing it."; exit 1 ;;
+      esac
+      git -C "$dir" show-ref -q --verify "refs/heads/$2" || { echo "Not sent: $dir has no local branch $2."; exit 1; }
+      "$(just _py)" .ai-backbone/forks.py rules-check "$1" "$2"
+      just _publish-scan "$dir" range "$2"
+      git -C "$dir" push -q -u origin "refs/heads/$2" --follow-tags
+      echo "  fork $1 ($2) -> origin"
+      exit 0
+    fi
+    "$(just _py)" .ai-backbone/forks.py rules-check "$1"
     just _publish-scan "$dir" range
     branch=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
     case "$branch" in
@@ -6121,8 +6133,10 @@ _publish-scan dir mode arg="":
     if g remote get-url upstream >/dev/null 2>&1; then public=(--remotes=upstream); fi
     case "$mode" in
       range)
-        { g log --reverse "${diffs[@]}" "$fmt" HEAD --not --remotes=origin ${public[@]+"${public[@]}"}
-          printf '\001B\n%s\n' "$(g symbolic-ref -q --short HEAD 2>/dev/null || true)"
+        # An arg names a branch to scan instead of the checked-out HEAD (fork-push <name> <branch>).
+        tip=HEAD; [ -z "$arg" ] || tip="refs/heads/$arg"
+        { g log --reverse "${diffs[@]}" "$fmt" "$tip" --not --remotes=origin ${public[@]+"${public[@]}"}
+          printf '\001B\n%s\n' "${arg:-$(g symbolic-ref -q --short HEAD 2>/dev/null || true)}"
           # --follow-tags also sends a new annotated tag on an old commit. Ask
           # the remote which tag objects it has, so only tags that can leave are
           # read; if it cannot answer, every reachable annotated tag is scanned.
@@ -6130,7 +6144,7 @@ _publish-scan dir mode arg="":
             g ls-remote --tags origin > "$remote" 2>/dev/null || : > "$remote"
             while read -r ref object target; do
               [ -n "$target" ] || continue
-              g merge-base --is-ancestor "$target" HEAD 2>/dev/null || continue
+              g merge-base --is-ancestor "$target" "$tip" 2>/dev/null || continue
               if awk -v object="$object" -v ref="$ref" '$1 == object && $2 == ref { found=1 } END { exit !found }' "$remote"; then continue; fi
               tag_message "$ref"
             done < <(g for-each-ref --format='%(refname) %(objectname) %(*objectname)' refs/tags)
