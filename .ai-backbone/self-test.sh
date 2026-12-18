@@ -100,6 +100,20 @@ oc_foreign() {
   sleep 0.3
 }
 oc_foreign_stop() { kill -KILL "$2" 2>/dev/null || true; rm -rf "$1"; }
+# oc_wait_service <pid> <opencode path>: wait until the process shows the
+# stand-in's own command line, "<path> serve --service". Straight after the
+# fork it is still the perl that starts it, and a count of services taken then
+# would not see it. A deadline, not a fixed sleep.
+oc_wait_service() {
+  # A ps without -ww -o args= (Git Bash) cannot show it, and the service count
+  # cannot see the stand-in there either: keep the short pause.
+  if ! ps -ww -o args= -p $$ >/dev/null 2>&1; then sleep 0.3; return 0; fi
+  local deadline=$((SECONDS + 30))
+  until ps -ww -o args= -p "$1" 2>/dev/null | grep -qF "$2 serve --service"; do
+    if [ "$SECONDS" -ge "$deadline" ] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
+    sleep 0.1
+  done
+}
 # spec 041: no check calls the real keychain, Secret Service, or this machine's
 # secret files. Recipes see a fake store and an empty home.
 export AI_BACKBONE_KEYSTORE="$tmp/keystore"
@@ -7841,7 +7855,7 @@ if [ -n "$ddecoy" ]; then kill "$ddecoy" 2>/dev/null || true; fi
 if [ -n "$dsvc2" ]; then kill -KILL "$dsvc2" 2>/dev/null || true; fi
 perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$dbin/opencode" serve --service </dev/null >/dev/null 2>&1 &
 dpre=$!
-sleep 0.3
+oc_wait_service "$dpre" "$dbin/opencode" || echo "  the stand-in service dpre never showed its command line"
 d_new ocservicebefore
 d_run ok opencode "" delegate "add a line"
 check "an opencode service that was running before the run is left running, and the report says so (n-1e9903)" \
@@ -8837,7 +8851,7 @@ if [ -n "$rdecoy" ]; then kill "$rdecoy" 2>/dev/null || true; fi
 if [ -n "$rsvc2" ]; then kill -KILL "$rsvc2" 2>/dev/null || true; fi
 perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$rbin/opencode" serve --service </dev/null >/dev/null 2>&1 &
 rpre=$!
-sleep 0.3
+oc_wait_service "$rpre" "$rbin/opencode" || echo "  the stand-in service rpre never showed its command line"
 r_from_key
 r_run -- review-week
 check "an opencode service that was running before the review is left running, and the review says so (n-1e9903)" \
