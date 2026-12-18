@@ -13,6 +13,8 @@ made one commit again.
 
 ## [Unreleased]
 
+**`just save <project>` in a group shell no longer says "Nothing new to save" while the shell has changes it does not take (n-c1dac2).** A group save takes the project's repository and a fixed list of the shell's own files, so a changed file such as `src/tool.py` at the shell's root was left out, and the save said nothing new, as if all were saved. When nothing new is saved for the project and the shell holds other changes, the save now lists them and names `just save shell "<message>"`, which takes them; where a project is itself named `shell` (that name then means the project), it says so and names a path save with git instead. What a save commits does not change.
+
 **`just session-start` prints a project's own freshness lines (issue #5).** A recipe named `freshness-extra` in the project's `Justfile` runs (ten seconds at most, then the whole recipe and everything it started is stopped) and its output lands inside the FRESHNESS block; its `Behind:` line is the first job even when the built-in block said none; a failing or slow one is one line, no temporary file means it is skipped with one warning, and no recipe means nothing changes. The self-test checks all four cases.
 
 **`just session-start` and the recipes that call `just` again work when `MSYS_NO_PATHCONV=1` is set (Windows, Git Bash).** Claude Code sets that variable, so the `--working-directory "$PWD"` these recipes passed to the native `just` stayed `/c/Users/...`, and `just` died with `could not run \`cygpath\` executable: ... (os error 267)`. They now pass `pwd -W` (a `C:/...` path; plain `pwd` where that is not available). Two checks in the session section of `self-test.sh` cover it.

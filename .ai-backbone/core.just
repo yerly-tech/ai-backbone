@@ -5572,6 +5572,30 @@ save msg *paths:
     # is read from the folder `just` was typed in, as the person meant it.
     paths=()
     for p in "$@"; do case "$p" in /*|[A-Za-z]:*) paths+=("$p") ;; *) paths+=("{{invocation_directory()}}/$p") ;; esac; done
+    named=${#paths[@]}
+    # Nothing new for a project, while the shell holds changes that no project
+    # save takes (src/ and the other files at its root, n-c1dac2): saying
+    # "nothing new" there reads as "all saved", and the changes sat unsaved.
+    nothing_new() {
+      if [ -n "$group_name" ] && [ "$named" -eq 0 ]; then
+        outside=$(git status --short --untracked-files=all 2>/dev/null || true)
+        if [ -n "$outside" ]; then
+          echo "Nothing new to save for $group_name. The shell has other changes that a project save does not take: $(wc -l <<< "$outside" | tr -d ' ') file(s)"
+          head -10 <<< "$outside" | sed 's/^/    /'
+          # `shell` names the shell's own files only when no project is called
+          # shell (the routing above gives that project the name): then the
+          # hint would commit the project and leave these files unsaved.
+          if printf '%s\n' "$names" | grep -qxF shell || git -C repos/shell rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            echo "  A project here is named shell, so 'just save shell' saves that project, not these files."
+            echo "  Save the shell's files by path with git: git add -- <path> && git commit -m \"<message>\" -- <path>"
+          else
+            echo "  Save them with: just save shell \"<message>\""
+          fi
+          return 0
+        fi
+      fi
+      just _msg nothing-new
+    }
     # A shell (spec 047): the code is saved in the history of repo/, the
     # notes, specs and docs in the shell's own, with the same message. Named
     # paths go where they are. The code first: a refused code save stops the
@@ -5628,11 +5652,11 @@ save msg *paths:
                           AGENTS.md CLAUDE.md GEMINI.md Justfile .gitignore docs/upstream.toml docs/rules; do
           if [ -n "$(git status --porcelain -- "$shell_path" 2>/dev/null)" ]; then paths+=("$PWD/$shell_path"); fi
         done
-        if [ ${#paths[@]} -eq 0 ]; then shell_send; exit 0; fi
+        if [ ${#paths[@]} -eq 0 ]; then if [ -n "$repo_saved" ]; then shell_send; else nothing_new; fi; exit 0; fi
         rest=("${paths[@]}")
       fi
       if [ ${#paths[@]} -gt 0 ]; then
-        if [ ${#rest[@]} -eq 0 ]; then if [ -n "$repo_saved" ]; then shell_send; else just _msg nothing-new; fi; exit 0; fi
+        if [ ${#rest[@]} -eq 0 ]; then if [ -n "$repo_saved" ]; then shell_send; else nothing_new; fi; exit 0; fi
         paths=("${rest[@]}")
       fi
     fi
@@ -5655,7 +5679,7 @@ save msg *paths:
     fi
     stage
     if [ ${#paths[@]} -gt 0 ]; then quiet() { git diff --cached --quiet -- "${paths[@]}"; }; else quiet() { git diff --cached --quiet; }; fi
-    if quiet; then if [ -n "$repo_saved" ]; then shell_send; else just _msg nothing-new; fi; exit 0; fi
+    if quiet; then if [ -n "$repo_saved" ]; then shell_send; else nothing_new; fi; exit 0; fi
     # Messages start with the kind of change. A plain message gets "chore: ".
     if ! printf '%s' "$msg" | grep -qE '^(feat|fix|docs|chore|test|refactor|style|perf|build|ci|revert)(\([^)]*\))?!?: '; then
       msg="chore: $msg"
