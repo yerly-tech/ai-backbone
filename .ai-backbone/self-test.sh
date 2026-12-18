@@ -239,6 +239,7 @@ lane_wants() {
     inbox) [ "$id" = inbox ]; return ;;
     recall) [ "$id" = recall ]; return ;;
     case) [ "$id" = case ]; return ;;
+    sweep) [ "$id" = sweep ]; return ;;
     *) printf 'unknown suite lane: %s\n' "${AI_BACKBONE_SUITE_LANE}" >&2; exit 2 ;;
   esac
 }
@@ -9234,6 +9235,33 @@ sweep_unsupported() {
 check "on linux the sweep installs a systemd user timer at 08:15 and no launchd job" "sweep_linux"
 check "without a systemd user timer, linux installs cron at 08:15" "sweep_cron"
 check "with no scheduler the sweep says not supported here and still marks the desk" "sweep_unsupported"
+# A copy or a chmod that fails must stop the installer: no new script, the old
+# one kept, the timer files untouched (design rule 7). A tool shim that fails
+# stands in for a full disk or a read-only folder.
+fail_shim() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\nexit 1\n' > "$1/$2"
+  chmod +x "$1/$2"
+}
+sweep_fail_case() {
+  local tool=$1 fb="$tmp/sweep-fail-$1-shim" home script timer svc rc=0
+  sweep_as "fail-$tool" Linux 0 0 || return 1
+  home=$SWEEP_AS_HOME
+  script="$home/.local/share/ai-backbone/freshness-sweep.sh"
+  timer="$home/.config/systemd/user/ai-backbone-freshness-sweep.timer"
+  svc="$home/.config/systemd/user/ai-backbone-freshness-sweep.service"
+  [ -f "$script" ] && [ -f "$timer" ] && [ -f "$svc" ] || { echo "first install wrote nothing"; return 1; }
+  printf '# old copy\n' >> "$script"; printf '# old timer\n' >> "$timer"; printf '# old service\n' >> "$svc"
+  cp "$script" "$tmp/sweep-fail-$tool.script"; cp "$timer" "$tmp/sweep-fail-$tool.timer"; cp "$svc" "$tmp/sweep-fail-$tool.svc"
+  fail_shim "$fb" "$tool"
+  ( cd "$tmp/sweep-inst" && env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$home" PATH="$fb:$SWEEP_AS_BIN:$PATH" SWEEP_SCHED_LOG="$SWEEP_AS_LOG" SWEEP_CRON_STORE="$SWEEP_AS_STORE" just freshness-sweep-install >"$tmp/sweep-fail-$tool.out" 2>&1 ) || rc=$?
+  [ "$rc" -ne 0 ] || { echo "install exited 0 although $tool failed"; cat "$tmp/sweep-fail-$tool.out"; return 1; }
+  cmp -s "$script" "$tmp/sweep-fail-$tool.script" || { echo "the previous script changed"; return 1; }
+  cmp -s "$timer" "$tmp/sweep-fail-$tool.timer" || { echo "the timer was rewritten"; return 1; }
+  cmp -s "$svc" "$tmp/sweep-fail-$tool.svc" || { echo "the service was rewritten"; return 1; }
+}
+check "a failed copy stops the sweep installer and leaves the old script and timer as they were" "sweep_fail_case cp"
+check "a failed chmod stops the sweep installer and leaves the old script and timer as they were" "sweep_fail_case chmod"
 printf '%s\n' '== beta ==' 'Behind: demo-crate 1.0.0 → 2.0.0' > "$tmp/sweep-list.txt"
 ( cd "$tmp/sweep-inst" && env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$tmp/sweep-home" AI_BACKBONE_FRESHNESS_FILE="$tmp/sweep-list.txt" just session-start >"$tmp/sweep-desk.out" 2>&1 ) || true
 check "the desk's session-start prints the sweep list" "grep -q '=== FRESHNESS SWEEP ===' '$tmp/sweep-desk.out' && grep -qF 'Behind: demo-crate 1.0.0 → 2.0.0' '$tmp/sweep-desk.out'"
@@ -9261,7 +9289,7 @@ PY
 }
 vault_install_case() {
   local name=$1 os=$2
-  local home="$tmp/vault-home-$name" bin="$tmp/vault-bin-$name" settings script support host
+  local home="$tmp/vault-home-$name" bin="$tmp/vault-bin-$name" settings script support host ino1
   rm -rf "$home" "$bin"
   mkdir -p "$bin"
   vault_seed_settings "$home"
@@ -9282,12 +9310,15 @@ vault_install_case() {
   "$py" "$root/.ai-backbone/budget.py" sweep check "$settings" || { echo "sweep check failed"; cat "$settings"; return 1; }
   [ ! -e "$home/Library/LaunchAgents/ai-backbone.vault-sweep.plist" ] || { echo "a launchd plist was written"; return 1; }
   cp "$settings" "$tmp/vault-after-$name.json"
+  ino1=$(ls -i "$script" | awk '{ print $1 }')
   (
     cd "$root" && env -u XDG_DATA_HOME -u XDG_CONFIG_HOME \
       HOME="$home" PATH="$bin:$PATH" \
       just vault-sweep-install >"$tmp/vault-out-$name-2.txt" 2>&1
   ) || { echo "second install failed"; cat "$tmp/vault-out-$name-2.txt"; return 1; }
   grep -q 'already installed' "$tmp/vault-out-$name-2.txt" || { cat "$tmp/vault-out-$name-2.txt"; return 1; }
+  # n-2f9070: a timer that runs the script must never see it rewritten in place; a new file is renamed over it.
+  [ "$(ls -i "$script" | awk '{ print $1 }')" != "$ino1" ] || { echo "the sweep script was rewritten in place"; return 1; }
   cmp -s "$settings" "$tmp/vault-after-$name.json" || { echo "second install rewrote the settings"; return 1; }
   (
     cd "$root" && env -u XDG_DATA_HOME -u XDG_CONFIG_HOME \
@@ -9311,6 +9342,24 @@ vault_real_home_ok() {
   fi
 }
 check "the vault installer does not touch the real home" "vault_real_home_ok"
+vault_fail_case() {
+  local tool=$1 home="$tmp/vault-fail-home-$1" bin="$tmp/vault-fail-bin-$1" fb="$tmp/vault-fail-$1-shim" script settings rc=0
+  rm -rf "$home" "$bin" "$fb"
+  mkdir -p "$bin"
+  vault_seed_settings "$home"
+  settings="$home/.claude/settings.json"
+  script="$(vault_support_dir "$(uname)" "$home")/vault-sweep.sh"
+  mkdir -p "$(dirname "$script")"
+  printf '# old copy\n' > "$script"
+  cp "$settings" "$tmp/vault-fail-$tool.settings"; cp "$script" "$tmp/vault-fail-$tool.script"
+  fail_shim "$fb" "$tool"
+  ( cd "$root" && env -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME="$home" PATH="$fb:$bin:$PATH" just vault-sweep-install >"$tmp/vault-fail-$tool.out" 2>&1 ) || rc=$?
+  [ "$rc" -ne 0 ] || { echo "install exited 0 although $tool failed"; cat "$tmp/vault-fail-$tool.out"; return 1; }
+  cmp -s "$script" "$tmp/vault-fail-$tool.script" || { echo "the previous script changed"; return 1; }
+  cmp -s "$settings" "$tmp/vault-fail-$tool.settings" || { echo "the hook settings were touched"; return 1; }
+}
+check "a failed copy stops the vault installer and leaves the old script and the hook settings as they were" "vault_fail_case cp"
+check "a failed chmod stops the vault installer and leaves the old script and the hook settings as they were" "vault_fail_case chmod"
 
 fi
 if lane_wants browser; then

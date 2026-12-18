@@ -6348,7 +6348,7 @@ _shell-hooks dir="":
       f="$hooks/$h"
       if [ -f "$f" ] && [ "$(cat "$f")" = "$body" ]; then continue; fi
       if [ -f "$f" ] && ! grep -qE 'ai-backbone spec 04[78]' "$f"; then mv "$f" "$f.before-shell"; fi
-      printf '%s\n' "$body" > "$f"; chmod +x "$f"
+      printf '%s\n' "$body" > "$f.new.$$"; chmod +x "$f.new.$$"; mv -f "$f.new.$$" "$f"
     done
     # Spec 049: after every commit the repository's code map is refreshed in
     # the background; the commit never waits for it and never fails by it.
@@ -6362,7 +6362,7 @@ _shell-hooks dir="":
     f="$hooks/post-commit"
     if ! { [ -f "$f" ] && [ "$(cat "$f")" = "$body" ]; }; then
       if [ -f "$f" ] && ! grep -qE 'ai-backbone spec 049' "$f"; then mv "$f" "$f.before-shell"; fi
-      printf '%s\n' "$body" > "$f"; chmod +x "$f"
+      printf '%s\n' "$body" > "$f.new.$$"; chmod +x "$f.new.$$"; mv -f "$f.new.$$" "$f"
     fi
 
 # What a group repository's hook stubs run in the shell (spec 048): the same
@@ -8302,8 +8302,9 @@ freshness-sweep-install:
         support="$HOME/Library/Application Support/ai-backbone"
         mkdir -p "$support" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
         copy="$support/freshness-sweep.sh"
-        cp .ai-backbone/freshness-sweep.sh "$copy"
-        chmod +x "$copy"
+        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$"
+        chmod +x "$copy.new.$$"
+        mv -f "$copy.new.$$" "$copy"
         label="ai-backbone.freshness-sweep"
         plist="$HOME/Library/LaunchAgents/$label.plist"
         printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
@@ -8338,8 +8339,9 @@ freshness-sweep-install:
         data="${XDG_DATA_HOME:-$HOME/.local/share}"
         mkdir -p "$data/ai-backbone" "$cfg/systemd/user" "$cfg/ai-backbone"
         copy="$data/ai-backbone/freshness-sweep.sh"
-        cp .ai-backbone/freshness-sweep.sh "$copy"
-        chmod +x "$copy"
+        cp .ai-backbone/freshness-sweep.sh "$copy.new.$$"
+        chmod +x "$copy.new.$$"
+        mv -f "$copy.new.$$" "$copy"
         unit="ai-backbone-freshness-sweep"
         timer="$cfg/systemd/user/$unit.timer"
         svc="$cfg/systemd/user/$unit.service"
@@ -8470,8 +8472,9 @@ vault-sweep-install: (_requires-wsl "vault-sweep-install")
     esac
     mkdir -p "$support" "$HOME/.claude"
     copy="$support/vault-sweep.sh"
-    cp .ai-backbone/vault-sweep.sh "$copy"
-    chmod +x "$copy"
+    cp .ai-backbone/vault-sweep.sh "$copy.new.$$"
+    chmod +x "$copy.new.$$"
+    mv -f "$copy.new.$$" "$copy"
     # The projects live beside the backbone, the same list `just projects` uses.
     root=$(just _backbone 2>/dev/null || true)
     if [ -z "$root" ]; then root=$(pwd -P); fi
