@@ -5,7 +5,7 @@
 [[watch]]
 name = "just"
 source = "pypi:rust-just"
-pin = "1.59.0"
+pin = "1.60.0"
 why = "every repeatable command in every project built on this is a recipe"
 check = "recipe syntax, [group] attributes, whether --list output changed, and whether the floor setup.sh names (1.29.0) is still the oldest just that reads core.just"
 
