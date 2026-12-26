@@ -420,8 +420,11 @@ of the job's own, removed when the job ends. Refused even inside those:
 `~/Library/Keychains`, iCloud Drive, CodexBar's provider keys (`~/.config/codexbar`,
 `~/.codexbar`, `~/Library/Application Support/CodexBar`), every `brain/`
 folder, `.env`, `.envrc` and `.env.backbone` files, the
-crate, pub and npm credential files, and every other repository under
-`~/Desktop/projects`. The job's hooks are read only, so the worker cannot
+crate, pub and npm credential files, every other repository under
+`~/Desktop/projects`, and every project the backbone finds on this machine
+(next to it, next to the job's, or in a folder of `brain/project-roots.txt`),
+wherever it is kept. On Linux those are not named one by one: bubblewrap
+shows the worker only the folders above. The job's hooks are read only, so the worker cannot
 remove the hook that refuses a merge. The job log, where the worker's output
 goes, may be looked at through the descriptor the job opened, never opened
 from inside: node, and so kimi, aborts at start (exit 134) when that look is

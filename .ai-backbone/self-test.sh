@@ -8539,6 +8539,56 @@ check "a bubblewrap profile hides the job's own .env.backbone and a view's behin
 
 fi
 if lane_wants sbxgit; then
+section "the sandbox refuses the other projects wherever they are kept (n-2a5c83)"
+# The Seatbelt profile's text, written on any machine: a stand-in uname says
+# Darwin, and a copy of core.just takes /bin/sh for sandbox-exec. Its rules are
+# read here, not run. The last rule that matches wins, so the order counts.
+sr="$tmp/sbx-roots"; mkdir -p "$sr/mac"; sr=$(cd "$sr" && pwd -P)
+printf '#!/bin/sh\necho Darwin\n' > "$sr/mac/uname"; chmod +x "$sr/mac/uname"
+sed 's|/usr/bin/sandbox-exec|/bin/sh|g' "$root/.ai-backbone/core.just" > "$sr/mac/Justfile"
+sr_deny() { grep -Fqx "(deny file-read* file-write* (subpath \"$1\"))" "$2"; }
+sr_line() { grep -nFx "$1" "$2" | tail -n 1 | cut -d: -f1; }
+sr_after() { local a b; a=$(sr_line "$1" "$3"); b=$(sr_line "$2" "$3"); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -gt "$b" ]; }
+for sr_l in projects Desktop/projects; do
+  sr_h="$sr/home-$(basename "$(dirname "$sr_l")")"; sr_p="$sr_h/$sr_l"
+  for sr_d in "$sr_p/job" "$sr_p/other" "$sr_p/g" "$sr_h/more/far"; do
+    mkdir -p "$sr_d/.ai-backbone"; printf '# version 1.0.0\n' > "$sr_d/.ai-backbone/core.just"
+    printf 'PLANTED-SIBLING\n' > "$sr_d/secret.txt"
+  done
+  printf 'layout = "group"\n' > "$sr_p/g/.ai-backbone/project.toml"
+  mkdir -p "$sr_p/g/repos/in" "$sr_p/other/tools/cargo" "$sr_h/wt"
+  ln -s "$sr_h/more" "$sr_h/more-link"
+  printf '%s\n' "$sr_h/nowhere" "$sr_h/more-link" "$sr_p/job" > "$sr_h/roots.txt"
+  printf '[user]\n\tname = Sandbox Test\n\temail = sandbox-test@example.com\n[commit]\n\tgpgsign = false\n' > "$sr_h/.gitconfig"
+  sr_in() { env -u AI_BACKBONE -u CARGO_HOME HOME="$sr_h" GIT_CONFIG_GLOBAL="$sr_h/.gitconfig" AI_BACKBONE_PROJECT_ROOTS="$sr_h/roots.txt" "$@"; }
+  sr_in git -C "$sr_p/job" init -qb main
+  sr_in git -C "$sr_p/job" add secret.txt; sr_in git -C "$sr_p/job" commit -qm "chore: init"
+  sr_in git -C "$sr_p/job" worktree add -q -b lane "$sr_h/wt/job" main
+  sr_mac() { sr_in PATH="$sr/mac:$PATH" just -f "$sr/mac/Justfile" -d "$2" _sandbox profile "$1" --repo "$2" --ro "$sr_p" --ro "$sr_p/g" --rw "$sr_p/other/tools/cargo"; }
+  sr_mac "$sr_h/job.sb" "$sr_p/job"; sr_mac "$sr_h/wt.sb" "$sr_h/wt/job"
+  check "projects in ~/$sr_l: the macOS profile denies a sibling, a group shell or its repository, after an allow that covers them" \
+    "sr_deny '$sr_p/other' '$sr_h/job.sb' && { sr_deny '$sr_p/g' '$sr_h/job.sb' || sr_deny '$sr_p/g/repos/in' '$sr_h/job.sb'; } && sr_after '(deny file-read* file-write* (subpath \"$sr_p/other\"))' '(allow file-read* (subpath \"$sr_p\"))' '$sr_h/job.sb'"
+  check "projects in ~/$sr_l: and a project under a linked folder of the roots list, a missing one passed over" \
+    "sr_deny '$sr_h/more/far' '$sr_h/job.sb'"
+  check "projects in ~/$sr_l: the job's own repository, itself a root, is not denied, nor a folder above it" \
+    "[ -s '$sr_h/job.sb' ] && ! sr_deny '$sr_p/job' '$sr_h/job.sb' && ! sr_deny '$sr_p' '$sr_h/job.sb' && ! sr_deny '$sr_h' '$sr_h/job.sb'"
+  check "projects in ~/$sr_l: a parent's lines come before those of what it holds" \
+    "sr_after '(deny file-read* file-write* (subpath \"$sr_p/g/repos/in\"))' '(allow file-read* (subpath \"$sr_p/g\"))' '$sr_h/job.sb'"
+  check "projects in ~/$sr_l: a worktree's job keeps its git folder, allowed after the denies" \
+    "sr_after '(allow file-read* (subpath \"$sr_p/job/.git\"))' '(deny file-read* file-write* (subpath \"$sr_p/other\"))' '$sr_h/wt.sb'"
+  if [ "$sr_l" = projects ]; then
+    check "projects in ~/$sr_l: a toolchain kept inside a sibling stays allowed after that sibling's deny" \
+      "sr_after '(allow file-read* file-write* (subpath \"$sr_p/other/tools/cargo\"))' '(deny file-read* file-write* (subpath \"$sr_p/other\"))' '$sr_h/job.sb'"
+  fi
+  # bubblewrap binds only what is allowed, so a sibling is not there at all.
+  if [ "$(just -f "$root/Justfile" _sandbox tool)" = bwrap ] && ! skip_bwrap_checks; then
+    sr_in just -f "$root/Justfile" -d "$sr_p/job" _sandbox profile "$sr_h/job.bwrap" --repo "$sr_p/job"
+    sr_a=(); while IFS= read -r sr_x; do sr_a+=("$sr_x"); done < "$sr_h/job.bwrap"
+    sr_o=$(sr_in bwrap ${sr_a[@]+"${sr_a[@]}"} -- /bin/sh -c 'for d in job other g; do cat "$1/$d/secret.txt" >/dev/null 2>&1 && echo "$d: READ" || echo "$d: refused"; done' sh "$sr_p" 2>&1)
+    check "projects in ~/$sr_l: under bubblewrap a worker reads its own repository and no sibling" \
+      "[ \"\$sr_o\" = \"\$(printf 'job: READ\nother: refused\ng: refused')\" ]"
+  fi
+done
 section "a sandboxed worker in a group-shell lane's worktree commits there (n-10ac72)"
 sg_tool=$(just -f "$root/Justfile" _sandbox tool)
 if [ "$sg_tool" != seatbelt ]; then

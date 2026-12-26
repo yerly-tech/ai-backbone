@@ -4117,7 +4117,8 @@ _sccache-stable port:
 # bubblewrap arguments one per line on Linux. The command deny lists and the prompt are text a
 # script steps around; this is what the kernel enforces. Reads and writes are
 # refused outside an allow set, and the credential folders, every brain/
-# folder, iCloud Drive and the other repositories are refused even where an
+# folder, iCloud Drive and the other repositories (under ~/Desktop/projects, and
+# every project _project-dirs lists, n-2a5c83) are refused even where an
 # allow covers them. A linked worktree's git common dir (a fleet lane's .git
 # pointer into the main checkout) is read whole and written only where that
 # worktree's commits go (n-10ac72). A --view is a link to another repository the job reads
@@ -4259,6 +4260,50 @@ _sandbox *args:
         done
       done
     }
+    # The projects this machine's other recipes know (_project-dirs: next to
+    # the backbone, next to this job's main checkout, and the folders of
+    # brain/project-roots.txt), wherever they are kept (n-2a5c83). The backbone
+    # itself, which that list leaves out, is one too. Real paths, never this
+    # job's repository, a folder above it, or one sibling_repos already names.
+    listed_projects() {
+      local main c bb a d seen
+      main=$repo
+      c=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+      if [ "$(basename "$c")" = .git ] && [ -d "$c" ]; then main=$(cd "$(dirname "$c")" && pwd -P); fi
+      bb=$(just --justfile "{{justfile()}}" --working-directory "$main" _backbone 2>/dev/null || true)
+      if [ -n "$bb" ]; then bb=$(cd "$bb" && pwd -P); fi
+      seen=$'\n'$(sibling_repos)$'\n'
+      {
+        for a in "$bb" "$main"; do
+          [ -n "$a" ] || continue
+          just --justfile "{{justfile()}}" --working-directory "$main" _project-dirs "$a" 2>/dev/null || true
+        done
+        if [ -n "$bb" ]; then printf 'backbone\t%s\n' "$bb"; fi
+      } | while IFS=$'\t' read -r _ d; do
+        [ -n "$d" ] || continue
+        case "$repo/" in "$d"/*) continue ;; esac
+        case "$d/" in "$repo"/*) continue ;; esac
+        case "$seen" in *$'\n'"$d"$'\n'*) continue ;; esac
+        seen="$seen$d"$'\n'
+        printf '%s\n' "$d"
+      done
+    }
+    # Seatbelt: an allow named above for a folder at or inside the listed project
+    # $1 (a toolchain or the worker's own program kept there) holds after its deny.
+    keep_allowed() {
+      local p=$1 rule=$2 x c a
+      shift 2
+      for x in "$@"; do
+        c=$(canon "$x")
+        case "$c/" in "$p"/*) ;; *) continue ;; esac
+        a=$c
+        while [ "$a" != "$p" ]; do
+          a=$(dirname "$a")
+          echo "(allow file-read-metadata (literal $(q "$a")))"
+        done
+        echo "(allow $rule (subpath $(q "$c")))"
+      done
+    }
     # A linked worktree keeps its git common dir outside its folder: a fleet lane's
     # .git file points into <shell>/repos/<proj>/.git (n-10ac72). Set here, empty
     # when the common dir is inside the repository: gc_common (real path),
@@ -4349,6 +4394,14 @@ _sandbox *args:
         fi
         echo ';; Other repositories.'
         sibling_repos | while IFS= read -r p; do echo "(deny file-read* file-write* (subpath $(q "$p")))"; done
+        listed=()
+        # A parent before what it holds, each with its kept allows.
+        while IFS= read -r p; do listed+=("$p"); done < <(listed_projects | LC_ALL=C sort)
+        for p in ${listed[@]+"${listed[@]}"}; do
+          echo "(deny file-read* file-write* (subpath $(q "$p")))"
+          keep_allowed "$p" 'file-read*' ${ro[@]+"${ro[@]}"}
+          keep_allowed "$p" 'file-read* file-write*' ${rw[@]+"${rw[@]}"}
+        done
         # After the deny above, which it overrides for reads only. Seatbelt checks the
         # link itself (its metadata) and the folder it leads to (measured on macOS 27.2).
         if [ ${#views[@]} -gt 0 ]; then
