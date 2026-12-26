@@ -196,7 +196,11 @@ too. `just fleet regate` does the same.
    machine's build cap) and the job's effort as `DELEGATE_EFFORT` (below).
 3. No commit: STOP. Work left uncommitted, by a worker that stopped or was
    killed, or a lane that was stopped: kept as a `wip:` commit on the job's
-   branch, never removed with the worktree. Three more refusals come before any
+   branch, never removed with the worktree. A lane stopped inside `git commit`
+   ends that commit and its hook first, then commits with the hooks off. When
+   git cannot commit (a rebase with conflicts, an index it cannot read), the
+   worktree stays, the STOP line says where, and `<job>.log` holds git's reason.
+   Three more refusals come before any
    rebase or gate, each one STOP line that keeps the worktree for the desk:
    - `STOP: the worker named commit <id>, which this repository does not hold`:
      the worker's output (`<job>.out`) names a commit, as `commit <hex>` or
@@ -235,6 +239,10 @@ too. `just fleet regate` does the same.
    started in, their environment or their parent; the simulators and emulators
    the job booted are shut by the last lane to end; the last job on a mobile
    repository runs the devices hook (below); the worktree goes.
+   When everything was committed as the gate began, what lies in the worktree
+   afterwards (a report, a snapshot the gate rewrote) is the gate's: it goes with the
+   worktree and is never kept as a `wip:` commit, which a regate would put on main.
+   A file the worker left untracked was there before, so that tree is still kept.
 
 Before each gate (the lane's, the one after a rebase, regate's) whose environment
 builds through sccache (`RUSTC_WRAPPER`, or `rustc-wrapper` in cargo's config, names
