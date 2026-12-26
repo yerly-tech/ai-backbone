@@ -274,7 +274,8 @@ lane_wants() {
     review) [ "$id" = review ]; return ;;
     fleet) [ "$id" = fleet ]; return ;;
     versions) [ "$id" = versions ]; return ;;
-    clone) [ "$id" = clone ]; return ;;
+    # clone runs its recipes in that project too: alone it ran them in this checkout, and its notes landed in the real outbox.
+    clone) [ "$id" = clone ] || [ "$id" = project ]; return ;;
     fleetdisk) [ "$id" = fleetdisk ]; return ;;
     ports) [ "$id" = ports ]; return ;;
     panel) [ "$id" = panel ]; return ;;
@@ -375,7 +376,7 @@ if lane_wants suite; then
 section "the suite itself"
 # The guard for the line above: a pipe into grep anywhere here is the race back.
 check "an unset lane runs every section, and the named lanes share the work" \
-  "( unset AI_BACKBONE_SUITE_LANE; lane_wants suite && lane_wants delegate && lane_wants budget ) && ( export AI_BACKBONE_SUITE_LANE=rest; lane_wants lint && lane_wants project && lane_wants plain && lane_wants checks && ! lane_wants keystore && ! lane_wants advisory ) && ( export AI_BACKBONE_SUITE_LANE=delegate; lane_wants delegate && ! lane_wants budget && ! lane_wants keystore ) && ( export AI_BACKBONE_SUITE_LANE=budget; lane_wants project && lane_wants budget && ! lane_wants save ) && { ( export AI_BACKBONE_SUITE_LANE=nope; lane_wants suite ); [ \$? -eq 2 ]; }"
+  "( unset AI_BACKBONE_SUITE_LANE; lane_wants suite && lane_wants delegate && lane_wants budget ) && ( export AI_BACKBONE_SUITE_LANE=rest; lane_wants lint && lane_wants project && lane_wants plain && lane_wants checks && ! lane_wants keystore && ! lane_wants advisory ) && ( export AI_BACKBONE_SUITE_LANE=delegate; lane_wants delegate && ! lane_wants budget && ! lane_wants keystore ) && ( export AI_BACKBONE_SUITE_LANE=budget; lane_wants project && lane_wants budget && ! lane_wants save ) && ( export AI_BACKBONE_SUITE_LANE=clone; lane_wants project && lane_wants clone && ! lane_wants save ) && { ( export AI_BACKBONE_SUITE_LANE=nope; lane_wants suite ); [ \$? -eq 2 ]; }"
 check "no check pipes a command into grep"            "! grep -E '^[^#]*\\| *grep' '$root/.ai-backbone/self-test.sh'"
 # Spec 058: the inventory lists every recipe of core.just and every skill, as many rows as just and the folder count.
 inventory_complete() {
@@ -1957,7 +1958,9 @@ check "once cloud has been ahead of main for two days, both voices say so" "says
 check "and not while the oldest of them is younger"     "! says 'ahead of main, the oldest' online just _backbone-level '$hub/bb' GitHub"
 moved "mkdir -p .github/workflows && echo 'on: push' > .github/workflows/checks.yml"
 check "a pulled change to the workflows is said out loud too" "says 'guard rails: .*\.github/workflows/checks\.yml' online just _backbone-refresh '$hub/bb'"
-inbb() { env -u AI_BACKBONE_OFFLINE -u AI_BACKBONE PATH="$tmp/gh13:$PATH" JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$hub/bb" "$@"; }
+# Its own stand-in: the save section's is not there in the clone lane alone, and publish then asked the machine's real gh.
+mkdir -p "$hub/gh-bin" && printf '#!/bin/sh\nexit 1\n' > "$hub/gh-bin/gh" && chmod +x "$hub/gh-bin/gh"
+inbb() { env -u AI_BACKBONE_OFFLINE -u AI_BACKBONE PATH="$hub/gh-bin:$PATH" JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$hub/bb" "$@"; }
 ( cd "$hub/bb" && git pull -q --rebase origin main && echo p >> README.md && git commit -qam "feat: to publish" ) >/dev/null 2>&1
 check "inside the backbone, publish on main is refused and names cloud" "! inbb just publish && says 'travels on cloud' inbb just publish && says 'git checkout -B cloud origin/cloud' inbb just publish && ! says 'to publish' git -C '$hub/remote.git' log --format=%s main"
 git -C "$hub/bb" config ai-backbone.publish-on-save true; echo q >> "$hub/bb/README.md"
@@ -2390,7 +2393,8 @@ out=$(hooks -u AI_BACKBONE_OFFLINE FAKE_GO_CLOSED=1 2>&1); rc=$?
 check "and when that Go cannot fetch it either, says what prek said and leaves the hooks installed" "[ $rc -eq 0 ] && grep -q 'Failed to download go' <<<\"\$out\" && grep -q 'the first save tries again' <<<\"\$out\" && grep -q '^Hooks installed' <<<\"\$out\""
 rm -f "$hg/state/tries"
 check "offline, hooks-install fetches nothing"          "hooks AI_BACKBONE_OFFLINE=1 && [ \"\$(tries)\" = 0 ]"
-cd "$p" || exit 1
+# In the session lane alone no project section ran, so p is not set.
+cd "${p:-$tmp}" || exit 1
 # The radar (spec 012). Once a week the scheduled agent reads what strangers
 # published, and it can push to main. So the reading is done by code: the top of
 # a file, down to the heading seen last time, headings and filtered lines only,
