@@ -3379,9 +3379,18 @@ delegate task="" fork-task="": (_requires-wsl "delegate")
     if awk -v t="$idle_min" 'BEGIN { exit !(t+0 > 0) }'; then
       time_line="$time_line Output quiet for ${idle_min} minutes while the tree is clean stops it too."
     fi
+    # A project that refuses credit lines says so with its commit-msg hook
+    # (n-28b52e). Read from the hook, never from prose; without it, no line.
+    credit_line=""
+    # prek takes any of these three files; a comment is no rule.
+    hook_text=$(for f in .pre-commit-config.yaml .pre-commit-config.yml prek.toml; do sed -E 's/(^|[[:space:]])#.*//' "$top/$f" 2>/dev/null || true; done)
+    if grep -qE "(id[\"']?[[:space:]]*[:=][[:space:]]*[\"']?no-credit-trailers|(^|[[:space:]\"'[])_trailer-check)([^[:alnum:]_-]|\$)" <<< "$hook_text"; then
+      credit_line="Commit messages here carry no credit line: no Co-Authored-By, no Signed-off-by, no 'Generated with'."
+    fi
     preamble=$(printf '%s\n' \
       "You are the worker for this repository. A manager reviews your work. Read AGENTS.md first and follow it. You are on branch ${branch}; stay on it." \
       "Commit with just save." \
+      ${credit_line:+"$credit_line"} \
       "$time_line" \
       "While working, run the narrowest test that covers what you changed; run the full suite or gate once, at the end." \
       "Create no top-level file or document the task does not ask for; new source and test files the work needs are fine." \
