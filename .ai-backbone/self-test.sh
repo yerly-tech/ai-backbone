@@ -1940,6 +1940,12 @@ git -C "$hub/cloud" fetch -q origin cloud && git -C "$hub/cloud" checkout -q -B 
 printf -- '- [ ] 2026-01-09, p: kept here earlier\n' > "$hub/cloud/.git/ai-backbone-notes-outbox"
 cf="$hub/cloud/docs/backlog.md"
 check "on the cloud branch inside the backbone, the line goes into the checkout with the notes kept there above it, told once it is public" "o=\$(incloud just backbone-note 'core.just: idea: on the cloud branch' 2>&1); grep -q 'rides the next push to cloud' <<<\"\$o\" && grep -q 'and 1 note(s) kept here' <<<\"\$o\" && [ \$(grep -c '^  public ' <<<\"\$o\") -eq 1 ] && [ ! -e '$hub/cloud/.git/ai-backbone-notes-outbox' ] && [ \$(grep -n 'kept here earlier' '$cf' | cut -d: -f1) -lt \$(grep -n 'on the cloud branch' '$cf' | cut -d: -f1) ] && ! says 'on the cloud branch' onhub && says '^docs: backlog note' git -C '$hub/cloud' log -1 --format=%s"
+# A kept note whose push landed while its answer was lost is in the checkout
+# already, open or closed since, and stood there twice. Its whole id at the head
+# of a line counts, not a longer id or a mention in another note's text.
+( cd "$hub/cloud" && printf -- '- [x] 2026-01-06, n-c10587: core.just: closed since — done (abc1234)\n- [ ] 2026-01-06, n-09e587: core.just: open still\n- [ ] 2026-01-06, n-0be5870: core.just: a longer id, and it names n-0be587: here\n' >> docs/backlog.md && git commit -qam "docs: landed" ) >/dev/null 2>&1
+printf -- '- [ ] 2026-01-06, n-c10587: core.just: closed since\n- [ ] 2026-01-06, n-09e587: core.just: open still\n- [ ] 2026-01-06, n-0be587: core.just: not there yet\n' > "$hub/cloud/.git/ai-backbone-notes-outbox"
+check "a kept note the checkout has already, open or closed since, is not written there twice, and one it has not is" "o=\$(incloud just backbone-note 'core.just: idea: after a lost answer' 2>&1); grep -q 'and 1 note(s) kept here' <<<\"\$o\" && grep -q '2 note(s) kept here from earlier were there already' <<<\"\$o\" && [ \$(grep -c ', n-c10587: ' '$cf') -eq 1 ] && [ \$(grep -c ', n-09e587: ' '$cf') -eq 1 ] && [ \$(grep -c ', n-0be587: ' '$cf') -eq 1 ] && grep -q 'after a lost answer' '$cf' && [ ! -e '$hub/cloud/.git/ai-backbone-notes-outbox' ]"
 git -C "$hub/bb" pull -q --rebase origin main >/dev/null 2>&1
 moved "echo '# x' >> .gitignore"
 check "a pulled change to the agent's own guard rails is said out loud" "says 'guard rails: .*\.gitignore' online just _backbone-refresh '$hub/bb'"
@@ -2026,6 +2032,11 @@ lout=$(env AI_BACKBONE="$lb" JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTO
 check "with publish = false a note says kept local" "grep -q 'kept local' <<<\"\$lout\" || { printf 'out: %s\n' \"\$lout\"; false; }"
 check "and is written and committed in the backbone's own docs/backlog.md" "grep -q 'core.just: kept local' '$lb/docs/backlog.md' && [ \"\$(git -C '$lb' log -1 --format=%s)\" = 'docs: backlog note' ]"
 check "and no push is tried, and neither branch moves on the remote" "[ ! -e '$lpush' ] && [ \"\$(git -C '$lhub' rev-parse cloud)\" = '$lbefore' ] && [ \"\$(git -C '$lhub' rev-parse main)\" = '$lbefore' ]"
+# Notes kept from when it still sent, and their push had landed.
+( cd "$lb" && printf -- '- [x] 2026-01-06, n-c10587: core.just: closed since — done (abc1234)\n- [ ] 2026-01-06, n-09e587: core.just: open still\n' >> docs/backlog.md && git commit -qam "docs: landed" ) >/dev/null 2>&1
+printf -- '- [ ] 2026-01-06, n-c10587: core.just: closed since\n- [ ] 2026-01-06, n-09e587: core.just: open still\n- [ ] 2026-01-06, n-0be587: core.just: not there yet\n' > "$lb/.git/ai-backbone-notes-outbox"
+env AI_BACKBONE="$lb" JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$lb" just backbone-note 'core.just: after a lost answer' >/dev/null 2>&1
+check "a note kept from before that is in the file already, open or closed since, is not written twice, and one that is not is" "[ \$(grep -c ', n-c10587: ' '$lb/docs/backlog.md') -eq 1 ] && [ \$(grep -c ', n-09e587: ' '$lb/docs/backlog.md') -eq 1 ] && [ \$(grep -c ', n-0be587: ' '$lb/docs/backlog.md') -eq 1 ] && grep -q 'after a lost answer' '$lb/docs/backlog.md' && [ ! -e '$lb/.git/ai-backbone-notes-outbox' ]"
 lpub=$(env -u AI_BACKBONE_OFFLINE JUST_JUSTFILE="$root/Justfile" JUST_WORKING_DIRECTORY="$lb" just publish 2>&1); lrc=$?
 check "publish in a kept-local backbone says so and pushes nothing" "[ $lrc -ne 0 ] && grep -q 'kept local' <<<\"\$lpub\" && [ ! -e '$lpush' ] && [ \"\$(git -C '$lhub' rev-parse cloud)\" = '$lbefore' ]"
 git clone -q "$lhub" "$tmp/local-agent" >/dev/null 2>&1

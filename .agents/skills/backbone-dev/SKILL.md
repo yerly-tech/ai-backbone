@@ -25,7 +25,7 @@ the way of the next; a clone without hooks sends nothing until
 `just hooks-install` ran there. The side worktree stages only `docs/backlog.md`, which none of the hooks
 with a file filter match, so the rule below against linked worktrees does not
 reach it. Written inside the backbone on `cloud`, the line goes into the
-checkout itself, the kept notes above it, and rides your publish.
+checkout itself, the kept notes it does not have yet above it, and rides your publish.
 
 The backlog is public: the backbone is on GitHub for anyone to read, and it
 knows no project (spec 024). A note says which recipe, file or skill of the

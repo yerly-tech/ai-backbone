@@ -9387,12 +9387,20 @@ backbone-note text:
       mkdir -p "$src/docs"
       printf '# Backlog\n\nWhat the backbone should do next, one line each, from `just backbone-note` in\nany project and from the scheduled runs. Open lines only: a built line is\nremoved, and the CHANGELOG entry is its record. A line carries a date and an\nid (n-XXXXXX), never a project'"'"'s name: the backbone knows no project (spec 024).\n' > "$f"
     fi
-    kept=0
+    kept=0; there=0
     if [ -n "$box" ] && [ -s "$box" ]; then
       # Notes kept here from earlier, when GitHub could not be reached, go on
-      # the lines above it and ride the same push.
+      # the lines above it and ride the same push. One the file has already (its
+      # push landed while the answer was lost) is not written twice: its id at
+      # the head of a line there counts, open or closed since.
       [ -n "$(tail -c1 "$f")" ] && echo >> "$f"
-      cat "$box" >> "$f"; kept=$(grep -c '' "$box" | tr -d ' '); rm -f "$box"
+      while IFS= read -r l || [ -n "$l" ]; do
+        [ -n "$l" ] || continue
+        kid=$(sed -nE 's/^- \[.\] [^,]*, (n-[0-9a-f]+): .*/\1/p' <<<"$l")
+        if { [ -n "$kid" ] && grep -qE -- "^- \[.\] [^,]*, $kid: " "$f"; } || grep -qFx -- "$l" "$f"; then there=$((there+1)); continue; fi
+        printf '%s\n' "$l" >> "$f"; kept=$((kept+1))
+      done < "$box"
+      rm -f "$box"
     fi
     [ -n "$(tail -c1 "$f")" ] && echo >> "$f"
     printf '%s\n' "$line" >> "$f"
@@ -9400,6 +9408,7 @@ backbone-note text:
     echo "  noted   $f"
     if [ -n "$localmode" ]; then echo "  kept local  [backbone] publish = false: docs/backlog.md stays on this machine"; fi
     if [ "$kept" -gt 0 ]; then echo "  and $kept note(s) kept here from earlier, on the lines above it"; fi
+    if [ "$there" -gt 0 ]; then echo "  $there note(s) kept here from earlier were there already, from a push whose answer was lost"; fi
     # Saved here, and only the backlog file: every line below says what really
     # happened ("sent" once meant a refused commit).
     if [ -n "$isrepo" ]; then
