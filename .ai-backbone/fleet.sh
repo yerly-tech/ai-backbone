@@ -12,6 +12,7 @@
 #                                    (the dispatcher starts it in the background; REFILL=on in the config)
 #   fleet.sh lane <started job>      run one job in its own worktree (the dispatcher starts it)
 #   fleet.sh regate <repo> <branch> [gate]   gate a kept branch again and accept it on green
+#                                    (FLEET_MERGE=squash: one with a merge finished by hand, as one commit)
 #   fleet.sh wait <job>              return when that job's lane has ended
 #   fleet.sh install | uninstall     the timers (the dispatcher and the monitor every minute, the governor every 5)
 #                                    (`just fleet-install`: launchd on macOS, systemd user timers on Linux,
@@ -45,6 +46,7 @@
 #     does a regate: never another live lane's, never one something listens on;
 #   - a WIP commit whose regate was green reaches main with its job's title, committed
 #     again with the hooks on, and only as the very tree the gate ran on;
+#   - a merge with work of its own is never rebased, by a lane or a regate: that drops the work;
 #   - a running lane holds the machine awake (caffeinate on macOS, systemd-inhibit on Linux);
 #   - the quota governor only holds new starts back: it never stops a running job;
 #   - a hot machine (the system monitor) only holds new starts back, too;
@@ -1003,7 +1005,11 @@ lane() {
   # ports, and what was gated is what main becomes.
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
   if ! git -C "$repo" merge-base --is-ancestor "$MAIN" "$br"; then
-    if git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then say "REBASED on $MAIN before the gate"
+    # For a pull request the merge can stay, so that branch is gated as it is, as after a conflict.
+    if own_merge "$br"; then
+      [ "$mode" != merge ] || own_merge_stop "$br"
+      say "$OWN_MERGE; not rebased, gating the branch as it is"
+    elif git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then say "REBASED on $MAIN before the gate"
     else git -C "$wt" rebase --abort >/dev/null 2>&1; say "the rebase before the gate conflicts; gating the branch as it is"; fi
   fi
   dirty "$wt" || GATE_ONLY=1   # all is committed: what lies there from here on is the gate's, no work to keep
@@ -1011,7 +1017,7 @@ lane() {
   say "GATE on $br: $gate"
   if ! gate_run; then
     record_gate "$br"
-    event "STOP: gate red on $br (see $job.gate); after a load failure: just fleet regate $repo $br"; exit 5
+    event "STOP: gate red on $br (see $job.gate); after a load failure: $(regate_line "$br")"; exit 5
   fi
   if [ "$mode" != merge ]; then event "READY: branch $br kept for a pull request"; exit 0; fi
   accept_loop "$br"
@@ -1059,6 +1065,43 @@ map_after() {  # main's commit before the accept
   [ -n "$mwt" ] && core=$(backbone_just) || return 0
   just --justfile "$(native_path "$core")" --working-directory "$(native_path "$mwt")" _map-after "$mwt" "$1" >/dev/null 2>&1 || true
 }
+# A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
+# work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
+# True when the branch holds such a merge beyond main; OWN_MERGE names it. An octopus merge counts
+# too: git cannot tell.
+own_merge() {  # branch
+  local w own
+  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$1" --); do
+    own=$(git -C "$wt" -c log.showSignature=false show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
+    [ -n "$own" ] || continue
+    OWN_MERGE="the merge commit $(git -C "$repo" rev-parse --short "$w") holds work of its own, which the rebase on $MAIN would drop"
+    return 0
+  done
+  return 1
+}
+regate_line() { printf 'just fleet regate %q %q' "$repo" "$1"; }  # branch: the command as a shell takes it, also with a space in the path
+# The way on names the repository and the branch, so it does the same from any folder, main's too.
+squash_line() { printf 'to put all of it on %s as one commit, run FLEET_MERGE=squash %s' "$MAIN" "$(regate_line "$1")"; }  # branch
+own_merge_stop() {  # branch: the lane ends before that rebase, the branch as the worker left it
+  record_gate "$1"
+  event "STOP: $OWN_MERGE; branch $1 kept: $(squash_line "$1")"; exit 3
+}
+# The whole branch as one commit on main, by git's own merge of the two: what main changed or
+# reverted since the branch took it in stays as main has it. Its message is the newest WIP commit's,
+# which a green gate gives the job's title, else that of the worker's last plain commit. Made beside
+# the branch, which moves only when all of it went through.
+squash_on_main() {  # branch
+  local tip msg
+  tip=$(git -C "$wt" rev-parse "refs/heads/$1"); msg=$(wips "$tip" | tail -1)
+  [ -n "$msg" ] || msg=$(git -C "$wt" rev-list --first-parent --no-merges -1 "refs/heads/$MAIN..$tip" --)
+  { git -C "$wt" checkout -q --detach "$tip" \
+    && git -C "$wt" -c commit.gpgsign=false merge -q --ff --no-verify --no-edit "refs/heads/$MAIN" \
+    && git -C "$wt" reset -q --soft "refs/heads/$MAIN" \
+    && git -C "$wt" commit -q --no-verify -C "${msg:-$tip}" \
+    && git -C "$wt" checkout -q -B "$1"; } >> "$LOG" 2>&1 < /dev/null && return 0
+  git -C "$wt" merge --abort > /dev/null 2>&1; git -C "$wt" checkout -q -f "$1" >> "$LOG" 2>&1
+  return 1
+}
 accept_loop() {
   local br=$1 try sha old
   for try in 1 2 3; do
@@ -1076,6 +1119,7 @@ accept_loop() {
       event "STOP: the gate was green but $MAIN does not hold $br (its checkout refused the fast-forward); branch kept"; exit 6
     fi
     # main moved while the job worked: replay the branch on it, and the gate passes again.
+    if own_merge "$br"; then own_merge_stop "$br"; fi
     if ! git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1; then
       git -C "$wt" rebase --abort >/dev/null 2>&1
       event "STOP: the rebase on $MAIN conflicts; branch $br kept"; exit 7
@@ -1222,19 +1266,20 @@ regate() {
   # Its own ports, picked again: the lane's went with it, and main's default may be taken.
   ports_take "$repo" "$shell" "$proj" || exit 2
   git -C "$repo" worktree add -q "$wt" "$br" || { wt=""; event "STOP $br: worktree refused"; exit 2; }
-  # A rebase leaves merge commits out. One that only joined two sides loses nothing by it; one with
-  # work of its own (keep_work's inside git merge, a conflict solved by hand) would lose that work.
-  local w own
-  for w in $(git -C "$wt" rev-list --merges "refs/heads/$MAIN..refs/heads/$br" --); do
-    own=$(git -C "$wt" show --format= --remerge-diff --name-only "$w" 2>/dev/null) || own="git cannot tell"
-    [ -z "$own" ] || { event "STOP $br: the merge commit $(git -C "$repo" rev-parse --short "$w") holds work of its own, which the rebase on $MAIN would drop; make it a plain commit (at the tip: git reset --soft HEAD^ && git commit --no-verify -C ORIG_HEAD), then run again"; exit 3; }
-  done
+  local squash="" how=${FLEET_MERGE:-}; unset FLEET_MERGE   # the gate must not see it: it can run a fleet of its own
+  if own_merge "$br"; then
+    # A gate named here is on no record, so the command names it again.
+    [ "$how" = squash ] || { event "STOP $br: $OWN_MERGE; $(squash_line "$br")$(blank "${3:-}" || printf ' %q' "$3")"; exit 3; }
+    squash=1
+  fi
   give_ignored "$repo" "$wt"
   give_refs "$repo" "$wt"
   nm_follow "$wt"
   lock_take "repo-$(repo_key "$repo")"; HELD="repo-$(repo_key "$repo")"
+  [ -z "$squash" ] || squash_on_main "$br" || { event "STOP $br: git could not put it on $MAIN as one commit, a conflict or the reason in $job.log; branch kept as it was"; exit 7; }
   git -C "$wt" rebase -q "$MAIN" >/dev/null 2>&1 || { git -C "$wt" rebase --abort >/dev/null 2>&1; event "STOP $br: the rebase on $MAIN conflicts"; exit 7; }
   # Said before the gate, which can take an hour: main would get no title for this commit.
+  local w
   for w in $(wips "refs/heads/$br"); do
     [ -n "$(wip_title "$w")" ] && continue
     event "STOP $br: no title for its WIP commit $(git -C "$repo" rev-parse --short "$w"): jobs/started holds no such job of this repository; give the commit a message by hand, then run again"; exit 3

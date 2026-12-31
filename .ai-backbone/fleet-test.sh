@@ -96,7 +96,14 @@ case "$task" in *OUTPUTS*)
 case "$task" in *GHOST*) echo "Done: commit 3f50c44, tree clean" ;; esac
 case "$task" in *NOCOMMIT*) exit 0 ;; esac
 printf '%s\n' "${DELEGATE_EFFORT:-unset}" > "$FL/effort-$name"
+case "$task" in *GLUED*) git add "glue-$name.txt" ;; esac   # the merge MERGING began, committed below with its file
 echo "$name" > "work-$name.txt"; git add "work-$name.txt"; git commit -q -m "feat: $name"
+# A clean merge of the branch's own: it joins two sides and holds nothing else.
+case "$task" in *JOINING*) git checkout -q -b "side-$name" HEAD^; echo side > "side-$name.txt"; git add "side-$name.txt"; git commit -q -m "feat: side of $name"
+  git checkout -q -; git merge -q --no-ff -m "chore: join $name" "side-$name" ;; esac
+# Main itself merged in with a file only the merge has; main then reverts one commit of it and changes another's line.
+case "$task" in *MAINGLUED*) git merge -q --no-ff --no-commit main; echo glue > "glue-$name.txt"; git add "glue-$name.txt"; git commit -q -m "chore: merge main"
+  git -C "$FL/repo" revert --no-edit HEAD > /dev/null; echo newer > "$FL/repo/kept.txt"; git -C "$FL/repo" commit -q -am "chore: main changed the line" ;; esac
 # A real commit said the ways git says it, beside hashes that claim nothing: a URL and a test name.
 case "$task" in *SAYCOMMIT*) printf '[%s %s] feat: %s\n' "$(git branch --show-current)" "$(git rev-parse --short HEAD)" "$name"; git log -1 --format='commit %H'
   echo "see https://example.invalid/o/r/commit/3f50c44 and ok test_commit_3f50c44_parses" ;; esac
@@ -495,10 +502,14 @@ fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse delegate/w-
 flt regate "$fr" delegate/w-alpha--wipmerge "touch '$fl/wipmerge-gate-ran'" > /dev/null 2>&1
 check "a WIP commit that is a merge with work of its own is refused before the rebase drops it, and the gate never runs" \
   "cat '$fl/logs/regate-w-alpha--wipmerge.log'; fl_held wipmerge && grep -q 'STOP delegate/w-alpha--wipmerge: the merge commit .* holds work of its own' '$fl/logs/fleet.log' && [ ! -e '$fl/wipmerge-gate-ran' ]"
-fl_wt wipmerge; ( cd "$fl/wt-wipmerge" && git reset -q --soft HEAD^ && git commit -q --no-verify -C ORIG_HEAD ); git -C "$fr" worktree remove --force "$fl/wt-wipmerge"
-flt regate "$fr" delegate/w-alpha--wipmerge true > /dev/null 2>&1
-check "made a plain commit as that line says, it reaches main whole, under its job's title" \
-  "cat '$fl/logs/regate-w-alpha--wipmerge.log'; [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'fix: both halves' ] && git -C '$fr' cat-file -e main:glue-wipmerge.txt && git -C '$fr' cat-file -e main:side-wipmerge.txt"
+# The command a STOP line prints, run as it stands there, and in the main checkout: it must do no harm there.
+fl_way() {  # log name
+  local c; c=$(sed -n 's/.*, run \(FLEET_MERGE=squash just fleet regate .*\)$/\1/p' "$fl/logs/$1.log" | tail -1)
+  ( cd "$fr" || exit 1; just() { shift; flt "$@"; }; eval "${c:-false}" ) > /dev/null 2>&1
+}
+fl_way regate-w-alpha--wipmerge
+check "the command in that line, with the gate named there, puts it on main whole, under its job's title" \
+  "cat '$fl/logs/regate-w-alpha--wipmerge.log'; [ -e '$fl/wipmerge-gate-ran' ] && [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'fix: both halves' ] && git -C '$fr' cat-file -e main:glue-wipmerge.txt && git -C '$fr' cat-file -e main:side-wipmerge.txt"
 # An older merge of the branch's own, under a plain WIP commit: a clean one goes on as ever, one with work of its own is refused.
 fl_older() {  # name file: the kept branch laid again on such a merge; a file name puts that file in the merge itself
   fl_wip "$1" "fix: above a merge, $1"; fl_wt "$1"
@@ -515,6 +526,54 @@ check "a plain WIP commit above an older, clean merge is gated and reaches main 
 fl_older wipglue glue-wipglue.txt
 check "and above an older merge with work of its own it is refused, by a line that names the merge" \
   "cat '$fl/logs/regate-w-alpha--wipglue.log'; fl_held wipglue && grep -q \"STOP delegate/w-alpha--wipglue: the merge commit \$(git -C '$fr' rev-parse --short '$fl_wb^') holds\" '$fl/logs/fleet.log'"
+# The lane's own rebases, before its gate and after one main moved under, drop such a merge too: it
+# said ACCEPTED, or READY, for a branch without the work. MERGING GLUED is that merge, committed.
+fl_merge() { git -C "$fr" rev-list --merges -1 --abbrev-commit "main..delegate/w-alpha--$1" -- 2> /dev/null; }  # name: the kept branch's merge
+fl_glued() {  # name: the kept branch still has the worker's merge and its work, and main has none of it
+  [ -n "$(fl_merge "$1")" ] && git -C "$fr" cat-file -e "delegate/w-alpha--$1:glue-$1.txt" && ! git -C "$fr" cat-file -e "main:work-$1.txt" 2> /dev/null
+}
+flt lane "$(fl_job lanemerge "echo ran >> '$fl/lanemerge-gate'" "MERGING GLUED MOVEMAIN UNTRACKED")" > /dev/null 2>&1
+check "a lane whose main moved stops before its rebase drops a merge with work of its own: ungated, the branch whole, the way on named" \
+  "fl_log lanemerge; fl_glued lanemerge && fl_has lanemerge \"STOP: the merge commit \$(fl_merge lanemerge) holds work of its own.*just fleet regate .* delegate/w-alpha--lanemerge\" && [ ! -e '$fl/lanemerge-gate' ] && ! fl_has lanemerge ACCEPTED"
+# Here the merge is not the tip: what the worker left untracked is a WIP commit on it.
+fl_way alpha--lanemerge
+check "and the command in that line runs the job's own gate and main holds all of it" \
+  "cat '$fl/logs/regate-w-alpha--lanemerge.log'; [ -e '$fl/lanemerge-gate' ] && git -C '$fr' cat-file -e main:glue-lanemerge.txt && git -C '$fr' cat-file -e main:side-lanemerge.txt && git -C '$fr' cat-file -e main:work-lanemerge.txt && git -C '$fr' cat-file -e main:wip-lanemerge.txt"
+echo older > "$fr/kept.txt"; git -C "$fr" add kept.txt; git -C "$fr" commit -q -m "chore: a line to change"
+flt lane "$(fl_job mainmerge true "MOVEMAIN MAINGLUED")" > /dev/null 2>&1
+fl_way alpha--mainmerge
+check "with main itself merged in, that command brings back nothing main reverted or changed since" \
+  "cat '$fl/logs/regate-w-alpha--mainmerge.log'; git -C '$fr' cat-file -e main:glue-mainmerge.txt && git -C '$fr' cat-file -e main:work-mainmerge.txt && ! git -C '$fr' cat-file -e main:moved-mainmerge.txt 2> /dev/null && [ \"\$(git -C '$fr' show main:kept.txt)\" = newer ] && [ \"\$(git -C '$fr' log -1 --format=%s main)\" = 'feat: mainmerge' ]"
+flt lane "$(fl_job latemerge "echo ran >> '$fl/latemerge-gate'; echo late > '$fr/late.txt'; git -C '$fr' add late.txt; git -C '$fr' commit -q -m 'chore: main moved during the gate'" "MERGING GLUED")" > /dev/null 2>&1
+check "a lane whose main moved during its gate stops the same way, before the rebase that follows" \
+  "fl_log latemerge; fl_glued latemerge && fl_has latemerge 'STOP: the merge commit .* holds work of its own' && [ \"\$(grep -c ran '$fl/latemerge-gate')\" = 1 ] && ! fl_has latemerge ACCEPTED"
+echo other > "$fr/work-latemerge.txt"; git -C "$fr" add work-latemerge.txt; git -C "$fr" commit -q -m "chore: the same file on main"
+fl_wm=$(git -C "$fr" rev-parse main); fl_wb=$(git -C "$fr" rev-parse delegate/w-alpha--latemerge)
+fl_way alpha--latemerge
+check "when main conflicts with it, that command stops ungated and leaves main and the branch where they were" \
+  "cat '$fl/logs/regate-w-alpha--latemerge.log'; fl_held latemerge && grep -q 'STOP delegate/w-alpha--latemerge: git could not put it on main as one commit' '$fl/logs/fleet.log' && [ \"\$(grep -c ran '$fl/latemerge-gate')\" = 1 ]"
+# A repository whose path has a space: both commands a STOP line can name reach it whole.
+git clone -q "$fr" "$fl/re po"
+fl_f=$(fl_job spacemerge "[ -e '$fl/spacemerge-gate' ] || { touch '$fl/spacemerge-gate'; cd '$fl/re po' && git commit -q --allow-empty -m 'chore: main moved during the gate'; }" "MERGING GLUED")
+sed "s|^repo=.*|repo=$fl/re po|" "$fl_f" > "$fl_f.n"; mv "$fl_f.n" "$fl_f"
+flt lane "$fl_f" > /dev/null 2>&1
+fl_way alpha--spacemerge
+fl_f=$(fl_job spacered "test -e '$fl/spacered-ok'" plain); sed "s|^repo=.*|repo=$fl/re po|" "$fl_f" > "$fl_f.n"; mv "$fl_f.n" "$fl_f"
+flt lane "$fl_f" > /dev/null 2>&1; touch "$fl/spacered-ok"
+fl_x=$(fl_log spacered | sed -n 's/.*: \(just fleet regate .*\)$/\1/p')
+( just() { shift; flt "$@"; }; eval "${fl_x:-false}" ) > /dev/null 2>&1
+check "the commands in a STOP line work as printed when the repository's path has a space" \
+  "fl_log spacemerge; fl_log spacered; git -C '$fl/re po' cat-file -e main:glue-spacemerge.txt && git -C '$fl/re po' cat-file -e main:work-spacemerge.txt && git -C '$fl/re po' cat-file -e main:work-spacered.txt"
+fl_f=$(fl_job prmerge "touch '$fl/prmerge-gate'" "MERGING GLUED MOVEMAIN"); { echo mode=keep; cat "$fl_f"; } > "$fl_f.n"; mv "$fl_f.n" "$fl_f"
+flt lane "$fl_f" > /dev/null 2>&1
+check "a branch for a pull request keeps that merge: it is gated as it is, not rebased, and the log says why" \
+  "fl_log prmerge; fl_glued prmerge && fl_has prmerge 'holds work of its own.*; not rebased, gating the branch as it is' && fl_has prmerge 'READY: branch delegate/w-alpha--prmerge' && [ -e '$fl/prmerge-gate' ]"
+# Signed, in a repository that shows signatures: what git says of one is no work of the merge's.
+git -C "$fr" config commit.gpgsign true; git -C "$fr" config log.showSignature true
+flt lane "$(fl_job cleanmerge true "JOINING MOVEMAIN")" > /dev/null 2>&1
+git -C "$fr" config commit.gpgsign false; git -C "$fr" config --unset log.showSignature
+check "and a clean merge, a signed one too, is rebased and accepted as ever, with both sides" \
+  "fl_log cleanmerge; fl_has cleanmerge 'REBASED on main before the gate' && fl_has cleanmerge 'ACCEPTED -> main' && git -C '$fr' cat-file -e main:side-cleanmerge.txt && git -C '$fr' cat-file -e main:work-cleanmerge.txt"
 # With no Title: line the title is the task's first 80 bytes, here with the 80th inside a two-byte letter.
 fl_x=$(printf '%060d' 0)
 flt lane "$(fl_job wiputf true "UNTRACKED NOCOMMIT $fl_x$(printf '\305\237') and the rest")" > /dev/null 2>&1
