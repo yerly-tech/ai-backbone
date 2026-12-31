@@ -353,7 +353,9 @@ a fix round sets it to that same branch. Unset, or set to another branch,
 branch and the way out: accept it first, set `DELEGATE_BASE` to it to keep
 fixing it, or check out the base to start from it. `just delegate-accept` run
 from the delegate branch itself fast-forwards the base and signs the worker's
-commits; it never accepts a branch onto itself. `just delegate-drop --yes`, or `DELEGATE_YES=1`,
+commits; it never accepts a branch onto itself. When signing would lose a merge
+the worker finished by hand, it refuses, keeps the branch, and names the command
+that lands it whole. `just delegate-drop --yes`, or `DELEGATE_YES=1`,
 deletes the branch without asking. `WORKER_MODEL` pins one model, when you set
 one. For opencode, `WORKER_LADDER` is the ladder. Unset, it is
 `opencode-go/deepseek-v4.1-flash`, then `opencode-go/glm-5.3`. The first try

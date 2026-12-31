@@ -249,6 +249,24 @@ git -C repos/alpha branch -q -D delegate/2026-11-23-one delegate/2026-11-23-two
 check "delegate-accept with a repository name accepts the repos/ spelling too" \
   "git -C repos/alpha checkout -q -b delegate/2026-11-23-alt && printf 'alt work\n' >> repos/alpha/app.txt && git -C repos/alpha commit -qam 'feat: alt alpha work' && git -C repos/alpha checkout -q main && just delegate-accept repos/alpha && [ \"\$(git -C repos/alpha log -1 --format=%s)\" = 'feat: alt alpha work' ]"
 
+# A refusal whose way on is another accept names the repository, as typed here:
+# the shell knows no branch of repos/alpha.
+git -C repos/alpha checkout -q -b g48-side
+printf 'side\n' > repos/alpha/g48-side.txt; git -C repos/alpha add g48-side.txt; git -C repos/alpha commit -qm 'feat: side'
+git -C repos/alpha checkout -q -b delegate/2026-12-26-merge main
+git -C repos/alpha merge -q --no-ff --no-commit g48-side
+mkdir -p repos/alpha/g48; printf 'own\n' > repos/alpha/g48/own.txt; git -C repos/alpha add g48/own.txt; git -C repos/alpha commit -qm 'chore: merge side'
+g48_tree=$(git -C repos/alpha rev-parse 'HEAD^{tree}')
+git -C repos/alpha config branch.delegate/2026-12-26-merge.delegateUnsigned 1
+git -C repos/alpha config branch.delegate/2026-12-26-merge.delegateTask 'add g48-side.txt'
+g48_sign=$(git -C repos/alpha config --local --get commit.gpgsign || true)
+git -C repos/alpha config commit.gpgsign true
+g48_out=$(just delegate-accept alpha 2>&1 || true)
+if [ -n "$g48_sign" ]; then git -C repos/alpha config commit.gpgsign "$g48_sign"; else git -C repos/alpha config --unset commit.gpgsign; fi
+DELEGATE_ACCEPT=squash just delegate-accept alpha >/dev/null 2>&1 || true
+check "an accept refused for a merge with work of its own names the repository in the command to run, and that lands it whole" \
+  "grep -q 'holds work of its own.* run DELEGATE_ACCEPT=squash just delegate-accept alpha\$' <<<\"\$g48_out\" && [ -z \"\$(git -C repos/alpha branch --list 'delegate/*')\" ] && [ \"\$(git -C repos/alpha rev-parse 'main^{tree}')\" = \"\$g48_tree\" ]"
+
 # The publish-on-save setting of a group save lives in the saved repository:
 # the shell's own setting must not send a repository that never asked for it,
 # and the repository's own setting sends it through `just publish <name>`.

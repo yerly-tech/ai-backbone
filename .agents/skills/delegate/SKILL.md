@@ -106,7 +106,8 @@ With `WORKER` set to `grok`, `claude`, `opencode`, `kimi` or `agy`, this session
    the worker's commits before the base moves, also when run from the delegate
    branch itself. When a hand merge cannot be avoided, re-sign the commits
    before main moves: `git rebase -S -f main` on the delegate branch, then
-   `git merge --ff-only <branch>` on main.
+   `git merge --ff-only <branch>` on main. That rebase drops merge commits, and
+   with them a conflict solved by hand or a file added in the merge.
 5. `just publish` and a release stay here. They are not the worker's.
 6. Two failed tries at one job: stop and tell the maintainer. Do not do the
    job yourself instead. For opencode, that is past the last model of the ladder.
@@ -395,7 +396,12 @@ There is no `key::` signing key from the agent socket (n-afbc90). A failed
 `rebase -S -f` is aborted: the mark and the branch stay, the base stays
 where it was, and accept says `refuses: could not sign`. Every commit that
 would move onto the base has to carry a signature first. The mark is
-cleared only after the base has moved. opencode denies the
+cleared only after the base has moved. That rebase leaves merge commits out, so
+accept refuses before it when one holds work of its own (a conflict solved by
+hand, a file added in the merge): `refuses: the merge commit <id> holds work of
+its own, ...`. The branch stays as it is, and the line gives the command that
+lands it whole as one signed commit, a squash accept. A merge that only joined
+two sides is left out as before, and a squash accept never rebases. opencode denies the
 same commands after the shell allow, and
 denies the same paths in its `read` object, each `**/` one also without
 that prefix: opencode matches a pattern as a regex against the path relative

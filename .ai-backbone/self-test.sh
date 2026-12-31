@@ -7114,6 +7114,55 @@ esac
 ok_mark=$(git -C "$dproj" config --get "branch.${ok_br}.delegateUnsigned" 2>/dev/null || true)
 check "accept signs the marked branch and clears the mark only after main moves" \
   "[ \$d_rc -eq 0 ] && [ \"\$ok_signed\" = yes ] && grep -q '^accepted delegate/.* onto main$' <<<\"\$d_out\" && [ -z \"\$(git -C \"\$dproj\" branch --list 'delegate/*')\" ] && [ -z \"\$ok_mark\" ] && [ \"\$(git -C \"\$dproj\" symbolic-ref --short HEAD)\" = main ]"
+# The signing rebase leaves merge commits out, and with them a file added in the
+# merge or a conflict solved by hand: accept said "accepted" for main without it.
+d_merged() {  # name, what the merge adds of its own (or nothing): a marked branch that merged main
+  d_new "$1"
+  git -C "$dproj" config gpg.format ssh
+  git -C "$dproj" config user.signingkey "$dhome/fake.pub"
+  git -C "$dproj" config gpg.ssh.program "$tmp/ok-sign"
+  mg_br="delegate/2026-12-26-$1"
+  git -C "$dproj" checkout -q -b "$mg_br"
+  printf 'work\n' > "$dproj/work.txt"; git -C "$dproj" add work.txt; git -C "$dproj" commit -qm "feat: work"
+  git -C "$dproj" checkout -q main
+  printf 'moved\n' > "$dproj/moved.txt"; git -C "$dproj" add moved.txt; git -C "$dproj" commit -qm "feat: main moved"
+  git -C "$dproj" checkout -q "$mg_br"
+  git -C "$dproj" merge -q --no-ff --no-commit main > /dev/null 2>&1
+  if [ -n "$2" ]; then printf 'own\n' > "$dproj/$2"; git -C "$dproj" add "$2"; fi
+  git -C "$dproj" commit -qm "chore: merge main"
+  git -C "$dproj" config "branch.$mg_br.delegateUnsigned" 1
+  git -C "$dproj" config "branch.$mg_br.delegateTask" "add work.txt and own.txt"
+  git -C "$dproj" config commit.gpgsign true
+  mg_tip=$(git -C "$dproj" rev-parse HEAD); mg_tree=$(git -C "$dproj" rev-parse 'HEAD^{tree}'); mg_main=$(git -C "$dproj" rev-parse main)
+}
+mg_landed() {  # main holds the branch's whole tree, signed, and the branch is gone
+  local body; body=$(git -C "$dproj" cat-file -p main)
+  case "${body%%$'\n\n'*}" in *gpgsig\ *) ;; *) return 1 ;; esac
+  [ "$d_rc" -eq 0 ] && [ "$(git -C "$dproj" rev-parse 'main^{tree}')" = "$mg_tree" ] && [ -z "$(git -C "$dproj" branch --list 'delegate/*')" ]
+}
+d_merged ownmerge own.txt
+d_run ok "" "" delegate-accept
+mg_line="refuses: the merge commit $(git -C "$dproj" rev-parse --short "$mg_tip") holds work of its own, which the signing rebase on main would drop; branch $mg_br kept: to land it whole as one signed commit, run DELEGATE_ACCEPT=squash just delegate-accept $mg_br"
+check "accept refuses to sign over a merge with work of its own: the branch, its mark and main stay, and the line names the way on" \
+  "[ \$d_rc -ne 0 ] && d_one && grep -qxF \"\$mg_line\" <<<\"\$d_out\" && [ \"\$(git -C \"\$dproj\" rev-parse \"refs/heads/\$mg_br\")\" = \"\$mg_tip\" ] && [ \"\$(git -C \"\$dproj\" config --get \"branch.\$mg_br.delegateUnsigned\")\" = 1 ] && [ \"\$(git -C \"\$dproj\" rev-parse main)\" = \"\$mg_main\" ]"
+d_accept_as squash ok "" "" delegate-accept "$mg_br"
+check "and accepted as that line says, main holds all of it in a signed commit" "mg_landed"
+# Accepted from main, the branch checked out nowhere, and with a name the shell would read as more than a word.
+d_merged elsewhere own.txt
+mg_br="delegate/2026-12-26-it's"; git -C "$dproj" branch -m "$mg_br"; git -C "$dproj" checkout -q main
+d_run ok "" "" delegate-accept "$mg_br"
+check "a branch checked out nowhere gets that line too, not only that it could not be signed" \
+  "[ \$d_rc -ne 0 ] && d_one && grep -q 'holds work of its own.* run DELEGATE_ACCEPT=squash just delegate-accept ' <<<\"\$d_out\" && [ \"\$(git -C \"\$dproj\" rev-parse \"refs/heads/\$mg_br\")\" = \"\$mg_tip\" ]"
+mg_way=$(sed -n 's/.* run \(DELEGATE_ACCEPT=squash just .*\)$/\1/p' <<<"$d_out")
+just() { d_run ok "" "" "$@"; }
+eval "${mg_way:-false}" || true
+unset -f just
+check "and its command, run as printed, lands all of it" "mg_landed"
+# The merge is signed and the repository shows signatures: what git says of one is no work of the merge's.
+d_merged cleanmerge ""
+git -C "$dproj" commit -q --amend --no-edit; git -C "$dproj" config log.showSignature true
+d_run ok "" "" delegate-accept
+check "a clean merge is signed and accepted as ever, with both sides" "mg_landed && ! grep -q '^squashed' <<<\"\$d_out\""
 # n-466fdf: accepted from the delegate branch itself, with the branch recorded
 # as its own base. It used to say "accepted X onto X" and merge nothing.
 d_new selfbase

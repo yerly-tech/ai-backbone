@@ -4824,7 +4824,7 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
                   intab && /^[[:space:]]*accept[[:space:]]*=/ { s=$0; sub(/^[^=]*=[[:space:]]*"/, "", s); sub(/".*/, "", s); print s; exit }
                 ' .ai-backbone/project.toml 2>/dev/null || true)
                 export AI_BACKBONE_GROUP_ACCEPT_MODE="$group_mode"
-                export AI_BACKBONE_GROUP_ACCEPT=1
+                export AI_BACKBONE_GROUP_ACCEPT="$repo_name"
                 exec just -f "$shell_root/Justfile" -d "$repo_root" delegate-accept
               fi ;;
           esac ;;
@@ -5003,6 +5003,17 @@ delegate-accept branch="": (_requires-wsl "delegate-accept")
         true|TRUE|yes|YES|on|ON|1)
           sign_dir=$here_top
           if [ -n "$branch_wt" ]; then sign_dir=$branch_wt; fi
+          # A rebase leaves merge commits out. One that only joined two sides
+          # loses nothing by it; one with work of its own (a conflict solved by
+          # hand, a file added in the merge) would lose that work: the rule of
+          # fleet.sh. The way on is a squash, which takes the branch's tree as
+          # it is, also when the merge brought in the base itself.
+          for own_sha in $(git rev-list --merges "${onto}..${branch}" --); do
+            own=$(git -c log.showSignature=false show --format= --remerge-diff --name-only "$own_sha" 2>/dev/null) || own="git cannot tell"
+            [ -n "$own" ] || continue
+            echo "refuses: the merge commit $(git rev-parse --short "$own_sha") holds work of its own, which the signing rebase on $onto would drop; branch $branch kept: to land it whole as one signed commit, run DELEGATE_ACCEPT=squash just delegate-accept $(printf %q "${AI_BACKBONE_GROUP_ACCEPT:-$branch}")"
+            exit 1
+          done
           if [ "$(git -C "$sign_dir" symbolic-ref -q --short HEAD || true)" != "$branch" ]; then
             echo "refuses: could not sign"
             exit 1
