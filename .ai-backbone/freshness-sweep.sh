@@ -57,14 +57,14 @@ fi
 
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
-seen=" "
+seen=$'\n'   # one path a line: a folder's name can hold a space
 add() {
   d="${1%/}"
   [ -d "$d" ] || return 0
   [ -f "$d/.ai-backbone/core.just" ] || return 0
   d=$(cd "$d" && pwd -P) || return 0
-  case " $seen " in *" $d "*) return 0 ;; esac
-  seen="$seen$d "
+  case "$seen" in *$'\n'"$d"$'\n'*) return 0 ;; esac
+  seen="$seen$d"$'\n'
   printf '%s\n' "$d" >> "$list"
 }
 if [ -z "${AI_BACKBONE_PROJECTS:-}" ] && [ -n "$bb" ]; then add "$bb"; fi

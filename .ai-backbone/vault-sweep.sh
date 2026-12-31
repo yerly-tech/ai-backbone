@@ -96,7 +96,7 @@ fi
 
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
-seen=" "
+seen=$'\n'   # one path a line: a folder's name can hold a space
 add() {
   local d
   d=$(clean_path "${1%/}")
@@ -105,8 +105,8 @@ add() {
   d=$(cd "$d" && pwd -P) || return 0
   # The backbone itself is not a sibling. routine.md is only in the backbone.
   [ -f "$d/.ai-backbone/manifest.txt" ] && [ -f "$d/.ai-backbone/routine.md" ] && return 0
-  case " $seen " in *" $d "*) return 0 ;; esac
-  seen="$seen$d "
+  case "$seen" in *$'\n'"$d"$'\n'*) return 0 ;; esac
+  seen="$seen$d"$'\n'
   printf '%s\n' "$d" >> "$list"
 }
 if [ -d "$base" ]; then

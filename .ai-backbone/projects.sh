@@ -12,7 +12,7 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 mine=$(grep -m1 -oE 'version [0-9.]+' "$root/.ai-backbone/core.just" | awk '{print $2}')
 printf "  %-14s %-9s %-8s %-7s %-11s %-9s %s\n" project backbone unsaved github "last save" upstream note
 found=0
-seen=" "
+seen=$'\n'   # one path a line: a folder's name can hold a space
 missing=0
 
 one() {
@@ -21,8 +21,8 @@ one() {
   [ -f "$d/.ai-backbone/core.just" ] || return 0
   d=$(cd "$d" && pwd -P)
   [ "$d" = "$root" ] && return 0
-  case " $seen " in *" $d "*) return 0 ;; esac
-  seen="$seen$d "
+  case "$seen" in *$'\n'"$d"$'\n'*) return 0 ;; esac
+  seen="$seen$d"$'\n'
   local v name unsaved remote last up behind note cache read_up
   v=$(grep -m1 -oE 'version [0-9.]+' "$d/.ai-backbone/core.just" | awk '{print $2}')
   found=$((found + 1))

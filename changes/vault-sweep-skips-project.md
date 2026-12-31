@@ -1,0 +1,1 @@
+**`just vault-sweep`, `just freshness-sweep` and `just projects` no longer skip a project whose folder name begins another's.** With `app old/` and `app/` side by side, `app` was taken for one already seen: its `brain/` got no second copy, and no line said so.

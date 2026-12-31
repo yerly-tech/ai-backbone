@@ -2691,6 +2691,23 @@ if command -v rsync >/dev/null 2>&1; then
     [ ! -e "$place/two/brain/later.md" ] || { echo "a run inside 3 hours copied"; return 1; }
   }
   check "the desk sweep copies every sibling, keeps off off, and waits 3 hours" "vault_sibling_sweep"
+  # "app old" is listed before "app" in the C order, and its path holds app's
+  # path followed by a space: app was taken for one already seen.
+  vault_sweep_prefix() {
+    local vs="$tmp/vault-prefix" name out
+    for name in "app old" app; do
+      mkdir -p "$vs/$name/.ai-backbone" "$vs/$name/brain"
+      printf '| project | prefix %s |\n' "$name" > "$vs/$name/AGENTS.md"
+      printf "import? '%s/.ai-backbone/core.just'\n" "$rootw" > "$vs/$name/Justfile"
+      printf '# stub\n' > "$vs/$name/.ai-backbone/core.just"
+      printf 'note\n' > "$vs/$name/brain/note.md"
+      git -C "$vs/$name" init -q
+    done
+    out=$(LC_ALL=C AI_BACKBONE_PROJECTS="$vs" vc just vault-sweep 2>&1) || true
+    grep -qx 'app old: copied, was none' <<<"$out" && grep -qx 'app: copied, was none' <<<"$out" || { echo "sweep: $out"; return 1; }
+    [ -f "$place/prefix-app/brain/note.md" ] || { echo "no copy of app"; return 1; }
+  }
+  check "the desk sweep copies a project whose name begins another's, before a space" "vault_sweep_prefix"
 else
   check "without rsync, session-end says so and still ends well" "vc just session-end && says 'rsync is not on this machine' vc just session-end"
 fi
@@ -5081,6 +5098,9 @@ cp "$root/.ai-backbone/projects.sh" "$pj/bb/.ai-backbone/"; printf '# version 9.
 git -C "$pj/app" init -q; : > "$pj/app/docs/upstream.toml"
 printf '{"behind": ["flutter sdk", "prek"], "moved": [], "released": {}}' > "$pj/app/.git/upstream-cache.json"
 check "just projects names what is newer upstream in each project" "says '^  app +9.9.9 .* 2 newer +.*newer upstream: flutter sdk, prek' bash '$pj/bb/.ai-backbone/projects.sh'"
+# "app old" comes before "app" in the C order, and its path holds app's path and a space.
+mkdir -p "$tmp/pj-prefix"; cp -R "$pj/bb" "$tmp/pj-prefix/bb"; cp -R "$pj/app" "$tmp/pj-prefix/app"; cp -R "$pj/app" "$tmp/pj-prefix/app old"
+check "just projects lists a project whose name begins another's, before a space" "o=\$(LC_ALL=C bash '$tmp/pj-prefix/bb/.ai-backbone/projects.sh'); grep -q '^  app old  ' <<<\"\$o\" && grep -q '^  app  ' <<<\"\$o\" && grep -q '^2 project' <<<\"\$o\""
 # Outside $pj: projects.sh already looks one and two folders down from the
 # backbone, so a root placed there would be counted before the local list.
 mkdir -p "$tmp/extra/side/.ai-backbone" "$tmp/extra/rustp/.ai-backbone"
@@ -9840,6 +9860,14 @@ sweep_ok() {
   return 0
 }
 check "the sweep writes one behind line and the unwatched lines, per project" sweep_ok
+# "app old" comes before "app" in the C order, and its path holds app's path and a space.
+mkdir -p "$tmp/sweep-prefix"; cp -R "$sw/alpha" "$tmp/sweep-prefix/app"; cp -R "$sw/alpha" "$tmp/sweep-prefix/app old"
+sweep_prefix() {
+  env LC_ALL=C AI_BACKBONE_PROJECTS="$tmp/sweep-prefix" AI_BACKBONE_UPSTREAM_CACHE="$tmp/sweep-cache" \
+    bash "$root/.ai-backbone/freshness-sweep.sh" "$root" "$tmp/sweep-prefix.txt" 2>&1 || return 1
+  grep -qx '== app old ==' "$tmp/sweep-prefix.txt" && grep -qx '== app ==' "$tmp/sweep-prefix.txt" || { cat "$tmp/sweep-prefix.txt"; return 1; }
+}
+check "the sweep reads a project whose name begins another's, before a space" sweep_prefix
 mkdir -p "$tmp/sweep-inst/.ai-backbone" "$tmp/sweep-home/Library/LaunchAgents" "$tmp/sweep-sched"
 cp "$root/.ai-backbone/freshness-sweep.sh" "$tmp/sweep-inst/.ai-backbone/"
 git -C "$tmp/sweep-inst" init -q
