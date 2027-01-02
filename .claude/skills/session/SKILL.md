@@ -176,6 +176,8 @@ the record of what this project promised to keep working.
    A project that must not be copied there says so in its own config
    (`git config ai-backbone.vault-copy off`), or names a place of its own
    (`git config ai-backbone.vault-copy "<folder>"`); doctor says which.
+   A copy another computer wrote is not written over: the line says so and how
+   to go on. Ask the maintainer whether both computers are in use.
    `just delegate-accept` copies that project's vault once the accept has
    succeeded; a copy that cannot be written does not fail the accept.
    `just vault-sweep` copies every sibling project (one that turned the copy

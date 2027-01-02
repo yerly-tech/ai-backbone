@@ -1,0 +1,1 @@
+**A second computer no longer writes its `brain/` over the copy the first one made.** With one cloud folder on two computers, `just session-end` on the second laid its older journal over the newer one; now it writes nothing, names both computers and says how to go on: a folder of its own, or, after a rename or a new computer, removing `about-this-copy.txt`.

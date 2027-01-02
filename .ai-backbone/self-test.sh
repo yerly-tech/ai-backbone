@@ -2588,6 +2588,47 @@ if command -v rsync >/dev/null 2>&1; then
     grep -qF ", from $PWD" "$about" || { echo "the marker does not name this folder"; return 1; }
   }
   check "a project moved with a link at its old path is not taken for a clone: its copy is written" "vault_moved_link"
+  # Two computers, one synced place, the same path on both: the second one's
+  # older journal was laid over the first one's. A stand-in hostname is the
+  # other computer. The refusal says the way on, and that way works.
+  vault_other_machine() {
+    local about="$copy/about-this-copy.txt" day out line
+    day="brain/01-journal/$(date +%Y-%m-%d).md"
+    mkdir -p "$tmp/vc-host"
+    printf '#!/bin/sh\necho "$VC_HOST"\n' > "$tmp/vc-host/hostname"; 
+    # scutil too, or a real Mac would answer with its own name.
+    printf '#!/bin/sh\n[ -n "$VC_LOCAL" ] || exit 1\necho "$VC_LOCAL"\n' > "$tmp/vc-host/scutil"
+    chmod +x "$tmp/vc-host/hostname" "$tmp/vc-host/scutil"
+    on_host() { local h=$1; shift; VC_LOCAL="${VC_LOCAL:-}" VC_HOST="$h" PATH="$tmp/vc-host:$PATH" vc "$@"; }
+    # A marker with no computer's name in it, as an older one, is taken over.
+    perl -pi -e 's/^(Written by .*, last on \S+ \S+) on .*?(, from )/$1$2/' "$about"
+    out=$(on_host box-a.local just session-end 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on box-a.local, from ' "$about" || { echo "no name: $out"; return 1; }
+    line=$(grep '^Written by ' "$about"); cp "$day" "$tmp/vc-day"; printf 'the other computer\n' > "$day"
+    out=$(on_host box-b just session-end 2>&1) || { echo "session-end failed: $out"; return 1; }
+    grep -q '^brain/ was not copied: .* computer box-a.local, and this one is box-b. Nothing was written over it' <<<"$out" || { echo "not refused: $out"; return 1; }
+    cmp -s "$tmp/vc-day" "$copy/$day" && grep -qxF "$line" "$about" || { echo "the copy was changed"; return 1; }
+    rm -f "$(git rev-parse --git-path ai-backbone.vault-hourly)"
+    [ -z "$(on_host box-b just _vault-copy hourly 2>&1)" ] && cmp -s "$tmp/vc-day" "$copy/$day" || { echo "hourly spoke or wrote"; return 1; }
+    # The same computer on another network: only the part after the dot moved.
+    cp "$tmp/vc-day" "$day"
+    out=$(on_host box-a.lan just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" || { echo "same computer refused: $out"; return 1; }
+    # A Mac whose hostname the network gives: the older marker holds that name
+    # and is taken over, the stable name is written, and the next network's
+    # name is not another computer.
+    out=$(VC_LOCAL=Mac-A on_host box-a.lan just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on Mac-A, from ' "$about" || { echo "the older marker: $out"; return 1; }
+    out=$(VC_LOCAL=Mac-A on_host dhcp-10-0-3-7 just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on Mac-A, from ' "$about" || { echo "refused on another network: $out"; return 1; }
+    out=$(VC_LOCAL=Mac-B on_host dhcp-10-0-3-8 just _vault-copy quiet 2>&1)
+    grep -q 'computer Mac-A, and this one is Mac-B' <<<"$out" || { echo "another Mac not refused: $out"; return 1; }
+    mv "$about" "$tmp/vc-about-aside"
+    out=$(on_host box-b just _vault-copy quiet 2>&1)
+    grep -q '^brain/ copied to ' <<<"$out" && grep -q ' on box-b, from ' "$about" || { echo "locked out: $out"; return 1; }
+    rm -f "$about"; vc just _vault-copy quiet >/dev/null 2>&1
+  }
+  check "a copy another computer wrote is not written over, and the refusal says how to go on" "vault_other_machine"
   echo k > ./-e.key
   check "a secret whose name begins with a dash is a file, not an option" "vc just session-end && [ -f '$copy/secrets/-e.key' ]"
   rm -f ./-e.key
