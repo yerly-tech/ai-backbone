@@ -1485,6 +1485,24 @@ check "AGENTS.md refuses a pinned version from memory" "grep -q 'measured on <na
 check "the spec skill points at the rule"             "grep -q 'What you know ends on a date' .agents/skills/spec/SKILL.md"
 echo old > src/eski.txt; git add -A; git commit -qm "feat: a file to retire" >/dev/null 2>&1
 check "archive moves the file and adds the guide"     "just archive src/eski.txt && [ -f .archive/eski.txt ] && [ ! -f src/eski.txt ] && [ -f .archive/README.md ]"
+# The recipe runs at the root, so a name typed in a subfolder took the root's file of
+# that name; and `git mv -k` skipped a file in a merge conflict, which was then "moved".
+mkdir -p src/deep; echo root > same.txt; echo deep > src/deep/same.txt; echo 0 > torn.txt
+git add -A; git commit -qm "feat: two files of one name" --no-verify >/dev/null 2>&1
+out=$(cd src/deep && just archive same.txt 2>&1)
+check "archive reads the path from the folder it is typed in" "[ \"\$(cat .archive/same.txt)\" = deep ] && [ \"\$(cat same.txt)\" = root ] && [ ! -e src/deep/same.txt ] && grep -qxF '  moved   src/deep/same.txt -> .archive/same.txt' <<<\"\$out\""
+out=$(cd src/deep && just archive "" 2>&1); rc=$?
+check "and an empty name does not archive the folder it is typed in" "[ $rc -ne 0 ] && [ -d src/deep ] && [ ! -e .archive/deep ] && grep -q '^No such file or folder' <<<\"\$out\""
+echo dash > ./-dash.md
+check "and a name that begins with a dash is a file, not an option" "just archive ./-dash.md && [ -f .archive/-dash.md ] && [ ! -e ./-dash.md ]"
+git add -A; git commit -qm "chore: one retired" --no-verify >/dev/null 2>&1
+torn_base=$(git symbolic-ref --short HEAD)
+git checkout -qb torn; echo 1 > torn.txt; git commit -qam "feat: one" --no-verify
+git checkout -q "$torn_base"; echo 2 > torn.txt; git commit -qam "feat: two" --no-verify
+git merge -q torn >/dev/null 2>&1 || true
+out=$(just archive torn.txt 2>&1); rc=$?
+check "and does not say moved for a file git will not move" "[ $rc -ne 0 ] && [ -f torn.txt ] && [ ! -e .archive/torn.txt ] && grep -q '^Not moved: git refused torn.txt' <<<\"\$out\" && ! grep -q '^  moved' <<<\"\$out\""
+git merge --abort; git rm -q same.txt torn.txt; git commit -qm "chore: the two files go" --no-verify
 # `just snapshot` promises a zip of the project without the heavy folders, and every
 # one of its -x patterns began with `*/`, which zip matches only below the root. So a
 # Rust project's target/ and a Node project's node_modules/ — the two that always sit
